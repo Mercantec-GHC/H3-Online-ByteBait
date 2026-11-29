@@ -44,8 +44,6 @@
 @code {
     [Parameter] public int? LevelId { get; set; }
     [Parameter, EditorRequired] public IJSObjectReference GameController { get; set; } = default!;
-    /// <summary>Reports a hook in milliseconds on the browser's performance.now() clock.</summary>
-    [Parameter] public EventCallback<double> HookReceived { get; set; }
 
     // The meter has already assessed the zone at this throw's estimated UTC trigger time.
     public sealed record UsbThrowResult(int Strength, double ReceivedAtMs, string? Zone, DateTimeOffset? CastAt, string? Reason, int? AttemptId);
@@ -162,17 +160,6 @@
         if (disposed || state != "connected") return;
         latency = (roundTripMs, oneWayMs);
         StateHasChanged();
-    }
-
-    /// <summary>Forward a hook from the active USB session to the game at its original receipt time.</summary>
-    [JSInvokable]
-    public Task OnUsbHook(double receivedAtMs)
-    {
-        if (disposed || state != "connected" || !double.IsFinite(receivedAtMs) || receivedAtMs < 0)
-        {
-            return Task.CompletedTask;
-        }
-        return HookReceived.InvokeAsync(receivedAtMs);
     }
 
     /// <summary>Additional throws count as USB input while the active cast retains its assessment.</summary>

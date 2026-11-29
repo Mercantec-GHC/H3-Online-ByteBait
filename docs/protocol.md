@@ -36,9 +36,9 @@ Gentagne beskeder af samme type må ikke sendes oftere end hvert 100. ms.
 
 Brug af `LED`:
 - Timingmåleren sender zonens farve (`RED`/`YELLOW`/`GREEN`) ved zoneskift. Ved et bedømt kast erstatter `LED:OFF` ventende zonefarver. Lysene forbliver slukket under gemning, nap og bid, og næste kastemåling begynder med rød.
-- Yank-signal: `LED:BLUE`.
-- Fisk fanget: `LED:GREEN`.
-- Slut: `LED:OFF`.
+- På niveau 1 åbner `Yank now!` og `LED:BLUE` samme yank-vindue. `HOLD:0` alene holder vinduet åbent. Fortsætter fighten efter et yank eller fristens udløb, sendes `LED:OFF`. Blåt slukkes i en skjult fane og kan tændes igen, når spilleren vender tilbage til et aktivt vindue.
+- Ved fangst sendes `LED:GREEN` én gang. På den tilsluttede stang lyser alle fem LED’er grønt, indtil spilleren vælger **Cast again**. Genforbindes stangen på resultatskærmen, sender spillet `LED:OFF`. Ved tab slukkes eventuelt lys, og `BUZZ:LOST` sendes én gang. Et mistet bid, udløbet af stangens 60 sekunder eller en afbrudt USB-forbindelse udløser ingen tabslyd.
+- Skrivekøen erstatter ventende zonefarver og forældet blåt. Kampens udfald kommer før næste kastemålers `LED:RED`. En afbrudt forbindelse kasserer ventende feedback. Ved bevidst frakobling forsøger spillet at afslutte med `LED:OFF`.
 
 ## 4. Ugyldige beskeder
 
@@ -109,6 +109,8 @@ Konsekvenser for spillet:
 - `BUZZ:LOST` afspiller lyden "EEEEEEEUUHH" og afslutter kampfasen. Andre værdier end `LOST` giver `ERR:RANGE`, og kampen fortsætter.
 - Alle beskeder fra spillet har præcis ét argument. Mangler det, er det tomt, eller er der flere dele (`LED`, `LED:`, `LED:RED:EXTRA`, `BUZZ::LOST`, `PING:1:2`), giver det `ERR:ARGS`. `PING` skal have et tal, ellers `ERR:RANGE`.
 - `HOLD:1` kommer, når Oplà'en har holdt sig helt stille i 400 ms, også før fisken bider. Spillet bruger den kun i kampfasen.
+- Browseren husker kun `HOLD` for det aktuelle kast. Ved kampens afslutning, kabelbrud eller niveauskift starter næste kast uden hold, også hvis Oplà’en aldrig sendte `HOLD:0`. Efter kabelbrud vælger spilleren **Connect USB**. Den nye forbindelse gentager ingen lys- eller lydsignaler fra fighten.
+- En skjult fane pauser fightens reaktionstid. De 60 sekunder regnes fortsat fra det oprindelige `THROW`. Er fristen nået ved tilbagekomst, genstarter måleren uden fangst eller tabslyd.
 - Bevægelserne kommer først ca. 150 ms efter, de er startet (Oplà'en måler toppen, før den vælger).
 - `HOOK` = moderat ryk opad, `YANK` = hårdere og hurtigere ryk opad.
 

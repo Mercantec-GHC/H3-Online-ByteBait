@@ -30,7 +30,7 @@ test("invalid messages produce protocol errors without generating a throw or ech
     ]) {
         assert.deepEqual(read(bytes(line + "\n")), [{ type: "error", code }]);
     }
-    assert.deepEqual(read(bytes("ERR:UNKNOWN\nHOLD:1\nTILT:L\nYANK\n\n")), []);
+    assert.deepEqual(read(bytes("ERR:UNKNOWN\n\n")), []);
 });
 
 test("the 32-byte limit discards the entire oversized line and recovers at the newline", () => {
@@ -113,44 +113,126 @@ test("a matched 20 ms echo gives 10 ms one-way; duplicates and other traffic can
 test("hooks use the time of the completing read before and after a latency measurement", async t => {
     const advance = useUsbClock(t);
     const usb = simulateUsb();
+    const hooks = [];
     t.after(() => usb.controller.dispose());
-    usb.controller.connect();
+    usb.controller.connect(recordHooks(hooks));
     await settle();
     await advance(100);
     usb.feed("HO");
     await settle();
-    assert.deepEqual(usb.calls, [["OnUsbStatus", "connected"]]);
+    assert.deepEqual(hooks, []);
 
     await advance(40);
     usb.feed("OK\r\n");
     await settle();
-    assert.deepEqual(usb.calls, [["OnUsbStatus", "connected"], ["OnUsbHook", 140]]);
+    assert.deepEqual(hooks, [140]);
 
     await advance(20);
     usb.feed(pongFor(usb.writes[0]) + "HOOK\nHOOK\n");
     await settle();
-    assert.deepEqual(usb.calls.slice(2), [
-        ["OnUsbLatency", 160, 80], ["OnUsbHook", 160], ["OnUsbHook", 160],
+    assert.deepEqual(hooks, [140, 160, 160]);
+    assert.deepEqual(usb.calls, [["OnUsbStatus", "connected"], ["OnUsbLatency", 160, 80]]);
+});
+
+function recordHooks(hooks) {
+    return {
+        subscribeRodFeedback() {},
+        disconnectCast() {},
+        hook(receivedAtMs) { hooks.push(receivedAtMs); },
+    };
+}
+
+function recordFightInputs(inputs) {
+    return {
+        subscribeRodFeedback() {},
+        disconnectCast() {},
+        onFightInput(event, receivedAtMs) { inputs.push([event, receivedAtMs]); },
+    };
+}
+
+test("fight inputs reach the game in line order at the time of the completing read", async t => {
+    const advance = useUsbClock(t);
+    const usb = simulateUsb();
+    const inputs = [];
+    t.after(() => usb.controller.dispose());
+    usb.controller.connect(recordFightInputs(inputs));
+    await settle();
+    await advance(100);
+    usb.feed("TI");
+    await settle();
+    assert.deepEqual(inputs, []);
+
+    await advance(40);
+    usb.feed("LT:L\r\n");
+    await settle();
+    assert.deepEqual(inputs, [[{ type: "tilt", direction: "left" }, 140]]);
+
+    await advance(20);
+    usb.feed(pongFor(usb.writes[0]) + "TILT:R\nHOLD:1\nHOLD:0\nYANK\n");
+    await settle();
+    assert.deepEqual(inputs.slice(1), [
+        [{ type: "tilt", direction: "right" }, 160],
+        [{ type: "hold", holding: true }, 160],
+        [{ type: "hold", holding: false }, 160],
+        [{ type: "yank" }, 160],
     ]);
+    assert.equal(usb.writes.length, 1); // Only the initial PING was needed.
+});
+
+test("invalid or interrupted fight lines cannot produce a movement on a new connection", async t => {
+    const usb = simulateUsb();
+    const inputs = [];
+    const game = recordFightInputs(inputs);
+    t.after(() => usb.controller.dispose());
+    usb.controller.connect(game);
+    await settle();
+    usb.feed("TILT:X\nHOLD:2\nYANK:1\nTI");
+    await settle();
+    assert.deepEqual(inputs, []);
+    usb.unplug();
+    await settle();
+    usb.controller.connect(game);
+    await settle();
+    usb.feed("LT:L\n");
+    await settle();
+    assert.deepEqual(inputs, []);
+    usb.feed("TILT:R\n");
+    await settle();
+    assert.deepEqual(inputs.map(([event]) => event), [{ type: "tilt", direction: "right" }]);
+});
+
+test("a game without a fight input handler still receives hooks", async t => {
+    const usb = simulateUsb();
+    const hooks = [];
+    t.after(() => usb.controller.dispose());
+    usb.controller.connect(recordHooks(hooks));
+    await settle();
+    usb.feed("YANK\nHOOK\n");
+    await settle();
+    assert.equal(hooks.length, 1);
+    assert.deepEqual(usb.calls.map(([method]) => method), ["OnUsbStatus"]);
+    assert.equal(usb.writes.length, 1);
 });
 
 test("a partial hook and invalid arguments cannot trigger a hook after reconnect", async t => {
     const usb = simulateUsb();
+    const hooks = [];
+    const game = recordHooks(hooks);
     t.after(() => usb.controller.dispose());
-    usb.controller.connect();
+    usb.controller.connect(game);
     await settle();
     usb.feed("HO");
     await settle();
     usb.unplug();
     await settle();
-    usb.controller.connect();
+    usb.controller.connect(game);
     await settle();
     usb.feed("OK\nHOOK:72\n");
     await settle();
-    assert.equal(usb.calls.filter(([method]) => method === "OnUsbHook").length, 0);
+    assert.equal(hooks.length, 0);
     usb.feed("HOOK\n");
     await settle();
-    assert.equal(usb.calls.filter(([method]) => method === "OnUsbHook").length, 1);
+    assert.equal(hooks.length, 1);
 });
 
 test("out-of-order replies and a previous connection's tokens cannot overwrite a fresh sample", async t => {

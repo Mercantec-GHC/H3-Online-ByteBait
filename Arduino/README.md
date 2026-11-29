@@ -50,6 +50,19 @@ Round ended. Reset to repeat.
 
 Brug spillets `bytebait.ino` med bevægelsesgenkendelsen fra [PR #110](https://github.com/Mercantec-GHC/H3-Online-ByteBait/pull/110) og `WIFI_THROW_PROBE=0`. Åbn Serial Monitor ved 115200 baud, lav et kast, hold stangen i ro et øjeblik, og giv derefter et kort ryk opad. Se efter `THROW:<styrke>` efterfulgt af `HOOK`. Luk Serial Monitor, så Chrome kan åbne samme port med **Connect USB**. [Afprøv nap og bid på spilsiden](../Frontend/README.md#hooking-a-fish-on-game)
 
+## Sidetræk i kampen på niveau 1
+
+Ved **Pull right and lift** fører spilleren hele Oplà’en mod højre med et lille løft. Ved **Pull left and lift** spejles bevægelsen. Ét korrekt træk under svømning sænker afstanden med 10. På niveau 1 starter afstanden på 50. [Spil niveau 1 lokalt](https://localhost:7172/game?levelId=1)
+
+`motion.cpp` korrigerer for stangens hældning og bruger den første bekræftede sideretning, så opbremsningen for enden af bevægelsen ikke tæller som et nyt træk. Ved standardfølsomhed kan 0,22 g sidelæns i mindst 40 ms eller en spids på 0,7 g bekræfte retningen. Pausen, der undertrykker tilbageslaget, starter, når firmwaren sender et sidetræk, en krogning eller et yank.
+
+Regressionsprøven bruger den samme `motion.cpp` og beregnede accelerometermålinger. Den kan køres fra repositoryets rod med en C++17-compiler.
+
+```sh
+c++ -std=c++17 -IArduino/tests/motion -IArduino/bytebait Arduino/tests/motion/pulls.cpp Arduino/bytebait/motion.cpp -o pulls-test
+./pulls-test
+```
+
 ## Ét fysisk kast over WiFi til browseren (4.4b)
 
 Spillets modulære sketch bruger USB som standard, også uden `arduino_secrets.h`.

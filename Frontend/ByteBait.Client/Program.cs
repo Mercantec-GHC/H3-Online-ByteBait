@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 using ByteBait.Client;
 using ByteBait.Client.Accounts;
+using ByteBait.Client.Casts;
 using Microsoft.AspNetCore.Components.Authorization;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
@@ -19,5 +20,6 @@ builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<PlayerAuthenticationStateProvider>();
 builder.Services.AddScoped<AuthenticationStateProvider>(sp => sp.GetRequiredService<PlayerAuthenticationStateProvider>());
 builder.Services.AddScoped<AccountClient>();
+builder.Services.AddScoped<CatchClient>();
 
 await builder.Build().RunAsync();
