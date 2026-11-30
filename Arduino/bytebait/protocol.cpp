@@ -52,6 +52,58 @@ static void handleBuzz(const char* sound) {
   motionStopFight();                             // the fish is gone: back to cast mode
 }
 
+// ---------- Player calibration from the game (S3.17, docs/protocol.md section 11) ----------
+
+// Exactly n whole numbers separated by commas, e.g. "20,-10,990". Each at most 5 digits, so the line stays short.
+static bool parseInts(const char* s, int* out, int n) {
+  for (int i = 0; i < n; i++) {
+    bool negative = (*s == '-');
+    if (negative) s++;
+    int digits = 0;
+    long value = 0;
+    while (*s >= '0' && *s <= '9') {
+      value = value * 10 + (*s - '0');
+      s++;
+      if (++digits > 5) return false;
+    }
+    if (digits == 0) return false;
+    out[i] = (int)(negative ? -value : value);
+    if (i < n - 1) {
+      if (*s != ',') return false;
+      s++;
+    }
+  }
+  return *s == 0;                                // nothing after the last number
+}
+
+static void handleCal(const char* step) {
+  if      (!strcmp(step, "REST")) motionCalRest();
+  else if (!strcmp(step, "MOVE")) motionCalMove();
+  else if (!strcmp(step, "END"))  motionCalEnd();
+  else sendErr("RANGE");
+}
+
+static void handleRest(const char* arg) {
+  int v[3];
+  if (!parseInts(arg, v, 3)) { sendErr("ARGS"); return; }
+  if (!motionSetPlayerRest(v)) sendErr("RANGE");
+}
+
+static void handleRight(const char* arg) {
+  int v[3];
+  if (!parseInts(arg, v, 3)) { sendErr("ARGS"); return; }
+  if (!motionSetPlayerRight(v)) sendErr("RANGE");
+}
+
+// MOVE:H,<up>,<side>,<fwd> (H, Y, R or L). CFG:OK when the last of REST, RIGHT and the four motions has arrived.
+static void handleMove(const char* arg) {
+  int v[3];
+  if (arg[0] == 0 || arg[1] != ',' || !parseInts(arg + 2, v, 3)) { sendErr("ARGS"); return; }
+  int result = motionSetPlayerMove(arg[0], v);
+  if (result == MOVE_INVALID) sendErr("RANGE");
+  else if (result == MOVE_APPLIED) Serial.println("CFG:OK");   // the player's calibration is in use
+}
+
 // Handle one complete line from the game. Every command from the game has exactly one argument.
 // Not strtok(): it skips empty and extra parts, so "LED::RED" and "LED:RED:EXTRA" would pass as LED:RED.
 static void handleLine(char* line) {
@@ -60,13 +112,18 @@ static void handleLine(char* line) {
   char* arg = strchr(line, ':');
   if (arg) *arg++ = 0;                           // line is now the command, arg the rest
 
-  bool known = !strcmp(line, "PING") || !strcmp(line, "LED") || !strcmp(line, "BUZZ");
+  bool known = !strcmp(line, "PING") || !strcmp(line, "LED") || !strcmp(line, "BUZZ")
+            || !strcmp(line, "CAL") || !strcmp(line, "REST") || !strcmp(line, "RIGHT") || !strcmp(line, "MOVE");
   if (!known) { sendErr("UNKNOWN"); return; }
   if (!arg || !*arg || strchr(arg, ':')) { sendErr("ARGS"); return; }   // missing, empty or extra parts
 
-  if      (!strcmp(line, "PING")) handlePing(arg);
-  else if (!strcmp(line, "LED"))  handleLed(arg);
-  else                            handleBuzz(arg);
+  if      (!strcmp(line, "PING"))  handlePing(arg);
+  else if (!strcmp(line, "LED"))   handleLed(arg);
+  else if (!strcmp(line, "BUZZ"))  handleBuzz(arg);
+  else if (!strcmp(line, "CAL"))   handleCal(arg);
+  else if (!strcmp(line, "REST"))  handleRest(arg);
+  else if (!strcmp(line, "RIGHT")) handleRight(arg);
+  else                             handleMove(arg);
 }
 
 void protocolPoll() {
@@ -132,6 +189,39 @@ void protocolSendHold(bool still) {
 void protocolSendYank() {
 #if !WIFI_THROW_PROBE
   Serial.println("YANK");
+#endif
+}
+
+// ---------- Calibration replies (S3.17). Values in milli-g, so they are whole numbers and the line stays short. ----------
+static int milli(float g) {
+  return constrain((int)lroundf(g * 1000.0f), -9999, 9999);
+}
+
+void protocolSendCalRest(float x, float y, float z) {
+#if !WIFI_THROW_PROBE
+  Serial.print("CALREST:");
+  Serial.print(milli(x)); Serial.print(',');
+  Serial.print(milli(y)); Serial.print(',');
+  Serial.println(milli(z));
+#endif
+}
+
+void protocolSendCalMove(float up, float hx, float hy, float hz) {
+#if !WIFI_THROW_PROBE
+  Serial.print("CALMOVE:");
+  Serial.print(milli(up)); Serial.print(',');
+  Serial.print(milli(hx)); Serial.print(',');
+  Serial.print(milli(hy)); Serial.print(',');
+  Serial.println(milli(hz));
+#endif
+}
+
+void protocolSendCalFail(const char* step) {
+#if !WIFI_THROW_PROBE
+  Serial.print("CALFAIL:");
+  Serial.println(step);
+#else
+  (void)step;
 #endif
 }
 

@@ -1,0 +1,232 @@
+@* The player's Oplà calibration (S3.17). When the Oplà is connected, the saved calibration is loaded from the account
+   and sent to the Oplà. The first time there is none, so the player is guided through it: grip, holding still, and
+   three of each motion (pull up, yank, right, left). The maths is in CalibrationMath, the protocol in docs/protocol.md. *@
+@implements IDisposable
+@using System.Net
+@using System.Text.Json
+@using ByteBait.Client.Casts
+@inject HttpClient Http
+@inject ILogger<OplaCalibration> Logger
+
+<section class="calibration" aria-labelledby="calibration-title">
+    <h3 id="calibration-title">Oplà calibration</h3>
+    <p role="status" aria-live="polite">@message</p>
+
+    @switch (stage)
+    {
+        case Stage.ChooseGrip:
+            <p>How will you hold the Oplà while you fish?</p>
+            <div class="meter-controls">
+                <button type="button" @onclick='() => RunAsync("horizontal")'>Flat (horizontal)</button>
+                <button type="button" @onclick='() => RunAsync("vertical")'>Upright (vertical)</button>
+            </div>
+            break;
+
+        case Stage.Measuring:
+            <ol class="calibration-steps">
+                @foreach (var step in Steps)
+                {
+                    <li class="@(StepDone(step) ? "done" : null)">@step.Name: @Done(step) of @step.Tries</li>
+                }
+            </ol>
+            <button type="button" @onclick="CancelAsync">Cancel</button>
+            break;
+
+        case Stage.Ready:
+        case Stage.Problem:
+            <button type="button" @onclick="ChooseGrip">@(stage == Stage.Problem ? "Start again" : "Calibrate again")</button>
+            break;
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public IJSObjectReference Controller { get; set; } = default!;
+
+    private enum Stage { Loading, ChooseGrip, Measuring, Ready, Problem }
+
+    private sealed record StepInfo(string Key, string Name, string Prompt, int Tries);
+
+    private static readonly StepInfo[] Steps =
+    [
+        new("rest", "Hold still", "Hold the Oplà still, the way you will fish…", 1),
+        new("hook", CalibrationMath.Hook, "Pull up once, like setting the hook", 3),
+        new("yank", CalibrationMath.Yank, "Yank: your hardest, quickest pull, for example back towards you like a reverse cast", 3),
+        new("right", CalibrationMath.Right, "Pull to the right", 3),
+        new("left", CalibrationMath.Left, "Pull to the left", 3),
+    ];
+
+    private Stage stage = Stage.Loading;
+    private string message = "Loading your calibration…";
+    private readonly Dictionary<string, List<int[]>> measured = [];
+    private CancellationTokenSource? run;
+    private IJSObjectReference? loadedFor;
+    private bool disposed;
+
+    private int Done(StepInfo step) => measured.TryGetValue(step.Key, out var list) ? list.Count : 0;
+    private bool StepDone(StepInfo step) => Done(step) >= step.Tries;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Once per connection: a new USB session gives a new component
+        if (ReferenceEquals(loadedFor, Controller)) return;
+        loadedFor = Controller;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            using var response = await Http.GetAsync("api/account/calibration");
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                message = "First time with the Oplà? Calibrate it, so the game knows your moves.";
+                stage = Stage.ChooseGrip;
+                return;
+            }
+
+            response.EnsureSuccessStatusCode();
+            var saved = await response.Content.ReadFromJsonAsync(CalibrationJsonContext.Default.PlayerCalibration);
+            if (saved is null) throw new JsonException("Empty calibration.");
+
+            message = await SendToOplaAsync(saved)
+                ? $"Your calibration is loaded ({GripName(saved.Grip)} grip)."
+                : "Your calibration couldn't be sent to the Oplà. Update the Oplà's firmware or connect again.";
+            stage = Stage.Ready;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or JSException)
+        {
+            Logger.LogWarning(ex, "Unable to load the calibration.");
+            message = "Couldn't load your calibration. You can calibrate again.";
+            stage = Stage.Problem;
+        }
+    }
+
+    private void ChooseGrip()
+    {
+        message = "How will you hold the Oplà while you fish?";
+        stage = Stage.ChooseGrip;
+    }
+
+    private async Task RunAsync(string grip)
+    {
+        run?.Cancel();
+        run = new CancellationTokenSource();
+        var cancel = run.Token;
+        measured.Clear();
+        stage = Stage.Measuring;
+
+        try
+        {
+            foreach (var step in Steps)
+            {
+                var list = measured[step.Key] = [];
+                while (list.Count < step.Tries)
+                {
+                    message = step.Tries > 1 ? $"{step.Prompt} ({list.Count + 1} of {step.Tries})" : step.Prompt;
+                    StateHasChanged();
+
+                    var result = await Controller.InvokeAsync<JsonElement>(
+                        "calibrationStep", cancel, [step.Key == "rest" ? "rest" : "move"]);
+                    if (cancel.IsCancellationRequested || disposed) return;
+
+                    if (result.GetProperty("ok").GetBoolean())
+                    {
+                        list.Add(result.GetProperty("values").EnumerateArray().Select(v => v.GetInt32()).ToArray());
+                    }
+                    else if (result.GetProperty("reason").GetString() == "notConnected")
+                    {
+                        message = "The Oplà was disconnected. Connect it and calibrate again.";
+                        stage = Stage.Problem;
+                        return;
+                    }
+                    else
+                    {
+                        message = step.Key == "rest" ? "The Oplà wasn't still. Hold it steady and try again." : "No movement felt. Try again.";
+                        StateHasChanged();
+                        await Task.Delay(1200, cancel);
+                    }
+                }
+            }
+
+            await Controller.InvokeVoidAsync("endCalibration");
+            await FinishAsync(grip);
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancelled by the player or the page
+        }
+        catch (JSException ex)
+        {
+            Logger.LogWarning(ex, "The calibration stopped.");
+            message = "The calibration stopped. Connect the Oplà and try again.";
+            stage = Stage.Problem;
+        }
+    }
+
+    private async Task FinishAsync(string grip)
+    {
+        var rest = measured["rest"][0];
+        MoveMeasurement[] Moves(string key) => measured[key].Select(v => new MoveMeasurement(v[0], v[1], v[2], v[3])).ToArray();
+
+        var (calibration, problem) = CalibrationMath.Compute(
+            grip, new RestMeasurement(rest[0], rest[1], rest[2]), Moves("hook"), Moves("yank"), Moves("right"), Moves("left"));
+        if (calibration is null)
+        {
+            message = problem!;
+            stage = Stage.Problem;
+            return;
+        }
+
+        if (!await SaveAsync(calibration))
+        {
+            message = "Couldn't save the calibration. Try again.";
+            stage = Stage.Problem;
+            return;
+        }
+
+        message = await SendToOplaAsync(calibration)
+            ? "Calibrated. The Oplà now knows your moves."
+            : "Saved, but the Oplà didn't confirm it. Update the Oplà's firmware or connect again.";
+        stage = Stage.Ready;
+    }
+
+    private async Task<bool> SaveAsync(PlayerCalibration calibration)
+    {
+        try
+        {
+            var token = await Http.GetFromJsonAsync("api/account/antiforgery", CastJsonContext.Default.AntiforgeryToken);
+            using var request = new HttpRequestMessage(HttpMethod.Put, "api/account/calibration")
+            {
+                Content = JsonContent.Create(calibration, CalibrationJsonContext.Default.PlayerCalibration),
+            };
+            request.Headers.Add("X-XSRF-TOKEN", token!.Token);
+            using var response = await Http.SendAsync(request);
+            return response.IsSuccessStatusCode;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException)
+        {
+            Logger.LogWarning(ex, "Unable to save the calibration.");
+            return false;
+        }
+    }
+
+    private Task<bool> SendToOplaAsync(PlayerCalibration calibration) =>
+        Controller.InvokeAsync<bool>("applyCalibration", CalibrationMath.OplaLines(calibration)).AsTask();
+
+    private async Task CancelAsync()
+    {
+        run?.Cancel();
+        await Controller.InvokeVoidAsync("endCalibration");
+        message = "Calibration cancelled.";
+        stage = Stage.Problem;
+    }
+
+    private static string GripName(string grip) => grip == "vertical" ? "upright" : "flat";
+
+    public void Dispose()
+    {
+        disposed = true;
+        run?.Cancel();
+    }
+}

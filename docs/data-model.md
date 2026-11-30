@@ -12,6 +12,7 @@ erDiagram
     lanes ||--|{ fish_species : "har"
     players ||--o{ casts : "kaster"
     players ||--o{ player_equipment : "ejer"
+    players ||--o| player_calibrations : "har"
     players ||--o{ player_roles : "har"
     roles ||--o{ player_roles : "gives til"
     equipment ||--o{ player_equipment : "ejes af"
@@ -85,6 +86,29 @@ erDiagram
         int equipment_id PK, FK
         timestamptz purchased_at
     }
+    player_calibrations {
+        uuid player_id PK, FK
+        string grip "horizontal eller vertical"
+        double rest_x
+        double rest_y
+        double rest_z
+        double right_x "retning for højre"
+        double right_y
+        double right_z
+        double hook_up_g "ryk: op, side, frem"
+        double hook_side_g
+        double hook_fwd_g
+        double yank_up_g "yank: op, side, frem"
+        double yank_side_g
+        double yank_fwd_g
+        double right_up_g
+        double right_side_g "over 0"
+        double right_fwd_g
+        double left_up_g
+        double left_side_g "under 0"
+        double left_fwd_g
+        timestamptz calibrated_at
+    }
     casts {
         int id PK
         string zone
@@ -124,6 +148,7 @@ erDiagram
 | `roles` | Roller. Kun `admin`, almindelige spillere har ingen rolle |
 | `player_roles` | Hvilke spillere der har en rolle |
 | `player_equipment` | Hvilket udstyr hver spiller ejer |
+| `player_calibrations` | Spillerens kalibrering af Oplà'en: greb, hvileposition og retning for højre og typiske ryk, yank og sidetræk (S3.17) |
 | `casts` | Hvert kast. Fra sprint 2 også spilleren, niveauet og den fisk, serveren har valgt |
 | `catches` | Hvordan fighten endte, og om fisken er solgt eller i akvariet |
 

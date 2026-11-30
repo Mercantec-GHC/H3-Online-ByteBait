@@ -14,3 +14,17 @@ void motionStartFight();    // a cast happened: motions on, throw detection off
 void motionStopFight();     // back to casting: motions off, throw detection on
 void motionMeterStarted();  // LED:RED/YELLOW: like motionStopFight(), unless THROW was sent less than FIGHT_GRACE_MS ago
 bool motionFightActive();   // true during the fight (throw detection is paused)
+
+// ---------- Player calibration from the game (S3.17, docs/protocol.md section 11) ----------
+// The game measures the player's own motions and sends them back. Then a new movement is matched to the
+// player's motion it looks most like, instead of the fixed limits in config.h.
+void motionCalRest();       // CAL:REST: measure the rest position, answers CALREST or CALFAIL:REST
+void motionCalMove();       // CAL:MOVE: measure the next movement, answers CALMOVE or CALFAIL:MOVE
+void motionCalEnd();        // CAL:END: calibration done, back to casting
+bool motionCalActive();     // true from CAL:REST/CAL:MOVE until CAL:END (throws and motions are paused)
+
+bool motionSetPlayerRest(const int restMg[3]);    // REST:  rest position (milli-g)
+bool motionSetPlayerRight(const int rightMilli[3]); // RIGHT: the player's "right" direction (unit vector x 1000)
+// MOVE:<H|Y|R|L>,<up>,<side>,<fwd>: one of the player's motions (milli-g). The last of the six lines applies them all.
+enum MoveResult { MOVE_INVALID, MOVE_STORED, MOVE_APPLIED };
+int motionSetPlayerMove(char code, const int moveMg[3]);

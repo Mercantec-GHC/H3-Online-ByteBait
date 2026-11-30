@@ -11,6 +11,11 @@ void protocolSendTilt(char dir);      // TILT:L / TILT:R (#17)
 void protocolSendHold(bool still);    // HOLD:1 / HOLD:0 (#17)
 void protocolSendYank();              // YANK            (#17)
 
+// Player calibration (S3.17). Values are sent in milli-g.
+void protocolSendCalRest(float x, float y, float z);              // CALREST:<x>,<y>,<z>
+void protocolSendCalMove(float up, float hx, float hy, float hz); // CALMOVE:<up>,<hx>,<hy>,<hz>
+void protocolSendCalFail(const char* step);                       // CALFAIL:REST / CALFAIL:MOVE
+
 // How to add a new message:
 //  - Oplà -> game: add a protocolSendXxx() here and in protocol.cpp.
 //  - Game -> Oplà: add a branch in handleLine() in protocol.cpp.
