@@ -65,7 +65,27 @@ public class AdminSpeciesController(ByteBaitDbContext db) : ControllerBase
             return ValidationProblem(ModelState);
         }
 
-        var species = await db.FishSpecies.SingleOrDefaultAsync(s => s.Id == id, cancellationToken);
+        // One transaction with the species locked from the check for casts until the save, so a cast can't
+        // hook it in between (see FishSpeciesLocks). The retry strategy for Neon needs it wrapped like this.
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();   // a retry starts over
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+            var result = await UpdateLockedAsync(id, dto, version, cancellationToken);
+            if (result.Result is null)
+            {
+                await transaction.CommitAsync(cancellationToken);   // only when it was saved, otherwise it rolls back
+            }
+
+            return result;
+        });
+    }
+
+    private async Task<ActionResult<FishSpeciesDto>> UpdateLockedAsync(
+        int id, SaveFishSpeciesDto dto, uint version, CancellationToken cancellationToken)
+    {
+        var species = await db.SpeciesForEditAsync(id, cancellationToken);
         if (species is null)
         {
             return SpeciesNotFound(id);

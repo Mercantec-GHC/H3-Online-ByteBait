@@ -172,6 +172,7 @@ Databasen afviser ugyldige værdier, også hvis API'et glemmer at tjekke dem:
 - `casts`: art, vægt og længde er enten alle sat eller alle tomme, fordi serveren vælger dem samtidig
 - `levels.number` er 1 eller 2
 - `fish_species`: min-vægt og min-længde over 0, max mindst lige så stor som min, pris mindst 0
+- En art, der er kastet efter, kan ikke flyttes til en anden bane. Et kast og en flytning på samme tid låser artens række og venter på hinanden (`FishSpeciesLocks`): kastet med `FOR KEY SHARE`, flytningen med `FOR UPDATE`. Kommer kastet først, bliver flytningen afvist. Kommer flytningen først, vælger kastet kun blandt de arter, der stadig er på banen
 - `rarity_chances.base_chance` mellem 0 og 1, kun for `rare` og `legendary`
 - `zone_multipliers.multiplier` mindst 0
 - `players.money` mindst 0, så et køb aldrig giver negativ saldo

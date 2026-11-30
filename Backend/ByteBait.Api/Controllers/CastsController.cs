@@ -17,7 +17,22 @@ public class CastsController(ByteBaitDbContext db, CurrentPlayer player, FishPic
     // Saves a cast from the game. [ApiController] returns a 400 ProblemDetails if the body is invalid.
     // A cast on a level also gets its fish here, before the fight starts, so the game can't choose it (S2.8).
     [HttpPost]
-    public async Task<ActionResult<CastDto>> Save(SaveCastDto dto, CancellationToken cancellationToken)
+    public Task<ActionResult<CastDto>> Save(SaveCastDto dto, CancellationToken cancellationToken)
+    {
+        // One transaction from picking the fish to saving the cast, so an admin can't move the species
+        // to another lane in between (see FishSpeciesLocks). The retry strategy for Neon needs it wrapped like this.
+        return db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();   // a retry starts over
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+            var result = await SaveCastAsync(dto, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return result;
+        });
+    }
+
+    private async Task<ActionResult<CastDto>> SaveCastAsync(SaveCastDto dto, CancellationToken cancellationToken)
     {
         var cast = new Cast
         {
@@ -58,7 +73,8 @@ public class CastsController(ByteBaitDbContext db, CurrentPlayer player, FishPic
     // The chances and multipliers are read on every cast, so a change in the admin panel counts straight away
     private async Task<PickedFish?> PickFishAsync(int laneId, Cast cast, CancellationToken cancellationToken)
     {
-        var species = await db.FishSpecies.Where(s => s.LaneId == laneId).ToListAsync(cancellationToken);
+        // Locked until the cast is saved, so the species can't be moved away in the meantime
+        var species = await db.LaneSpeciesForCastAsync(laneId, cancellationToken);
         var baseChances = await db.RarityChances.ToDictionaryAsync(r => r.Rarity, r => r.BaseChance, cancellationToken);
         var multiplier = await db.ZoneMultipliers
             .Where(z => z.Zone == cast.Zone)

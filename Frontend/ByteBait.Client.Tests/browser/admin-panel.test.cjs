@@ -69,6 +69,8 @@ test("a confirmed delete removes the row, and a failed reload offers Try again",
     await page.route(api("/api/admin/species/2"), route => route.request().method() === "DELETE"
         ? route.fulfill({ status: 204 })
         : route.fallback());
+    // The first load must be done, so the 503 hits the reload after the delete and not the page itself
+    await row("Tench").waitFor();
     state.speciesStatus = 503;
 
     await row("Tench").getByRole("button", { name: "Delete", exact: true }).click();
