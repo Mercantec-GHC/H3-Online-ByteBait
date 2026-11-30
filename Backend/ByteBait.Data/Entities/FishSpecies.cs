@@ -1,6 +1,6 @@
 namespace ByteBait.Data.Entities;
 
-// A kind of fish, e.g. pike. Rarity and price can be changed in the admin panel.
+// A kind of fish on one lane, e.g. pike. Rarity and price can be changed in the admin panel.
 // The weight and length of a caught fish are picked between the min and max values.
 public class FishSpecies
 {
@@ -26,4 +26,8 @@ public class FishSpecies
 
     // What the hub pays for the fish
     public int Price { get; set; }
+
+    // PostgreSQL's xmin: changes on every update of the row. The admin panel sends back the version it opened,
+    // so a save from an old form is turned down instead of overwriting another admin's change.
+    public uint Version { get; set; }
 }

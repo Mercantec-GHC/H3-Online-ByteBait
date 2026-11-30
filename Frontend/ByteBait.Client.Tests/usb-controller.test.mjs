@@ -25,11 +25,12 @@ test("invalid messages produce protocol errors without generating a throw or ech
     for (const [line, code] of [
         ["THROW:-1", "RANGE"], ["THROW:101", "RANGE"], ["THROW:72x", "ARGS"],
         ["THROW:2:3", "ARGS"], ["THROW:1.2", "ARGS"], ["PONG:", "ARGS"],
-        ["HELLO:WIFI:1", "ARGS"], ["UNRECOGNIZED", "UNKNOWN"],
+        ["HELLO:WIFI:1", "ARGS"], ["HOOK:", "ARGS"], ["HOOK:72", "ARGS"],
+        ["hook", "UNKNOWN"], ["UNRECOGNIZED", "UNKNOWN"],
     ]) {
         assert.deepEqual(read(bytes(line + "\n")), [{ type: "error", code }]);
     }
-    assert.deepEqual(read(bytes("ERR:UNKNOWN\nHOLD:1\nHOOK\n\n")), []);
+    assert.deepEqual(read(bytes("ERR:UNKNOWN\nHOLD:1\nTILT:L\nYANK\n\n")), []);
 });
 
 test("the 32-byte limit discards the entire oversized line and recovers at the newline", () => {
@@ -107,6 +108,49 @@ test("a matched 20 ms echo gives 10 ms one-way; duplicates and other traffic can
     await advance(1);
     assert.deepEqual(usb.calls.at(-1), ["OnUsbStatus", "timedOut"]);
     assert.equal(usb.closes, 1);
+});
+
+test("hooks use the time of the completing read before and after a latency measurement", async t => {
+    const advance = useUsbClock(t);
+    const usb = simulateUsb();
+    t.after(() => usb.controller.dispose());
+    usb.controller.connect();
+    await settle();
+    await advance(100);
+    usb.feed("HO");
+    await settle();
+    assert.deepEqual(usb.calls, [["OnUsbStatus", "connected"]]);
+
+    await advance(40);
+    usb.feed("OK\r\n");
+    await settle();
+    assert.deepEqual(usb.calls, [["OnUsbStatus", "connected"], ["OnUsbHook", 140]]);
+
+    await advance(20);
+    usb.feed(pongFor(usb.writes[0]) + "HOOK\nHOOK\n");
+    await settle();
+    assert.deepEqual(usb.calls.slice(2), [
+        ["OnUsbLatency", 160, 80], ["OnUsbHook", 160], ["OnUsbHook", 160],
+    ]);
+});
+
+test("a partial hook and invalid arguments cannot trigger a hook after reconnect", async t => {
+    const usb = simulateUsb();
+    t.after(() => usb.controller.dispose());
+    usb.controller.connect();
+    await settle();
+    usb.feed("HO");
+    await settle();
+    usb.unplug();
+    await settle();
+    usb.controller.connect();
+    await settle();
+    usb.feed("OK\nHOOK:72\n");
+    await settle();
+    assert.equal(usb.calls.filter(([method]) => method === "OnUsbHook").length, 0);
+    usb.feed("HOOK\n");
+    await settle();
+    assert.equal(usb.calls.filter(([method]) => method === "OnUsbHook").length, 1);
 });
 
 test("out-of-order replies and a previous connection's tokens cannot overwrite a fresh sample", async t => {
@@ -333,4 +377,86 @@ test("navigation during port.open closes a late-opened port without notifying th
     await released;
     assert.equal(usb.closes, 1);
     assert.deepEqual(usb.calls, []);
+});
+
+// ---------- Calibration (S3.17, docs/protocol.md section 11) ----------
+
+test("calibration replies are parsed as whole milli-g values and invalid ones are protocol errors", () => {
+    const read = createUsbLineReader();
+    assert.deepEqual(read(bytes("CALREST:12,-34,998\nCALMOVE:-9999,9999,0,-1\nCALFAIL:MOVE\nCFG:OK\n")), [
+        { type: "calRest", values: [12, -34, 998] },
+        { type: "calMove", values: [-9999, 9999, 0, -1] },
+        { type: "calFail", step: "MOVE" },
+        { type: "cfgOk" },
+    ]);
+    for (const line of ["CALREST:1,2", "CALREST:1,2,3,4", "CALMOVE:1.5,0,0,0", "CALMOVE:1,2,3,123456",
+        "CALREST:1,,3", "CALFAIL:THROW", "CALFAIL:REST:1", "CALREST"]) {
+        assert.deepEqual(read(bytes(line + "\n")), [{ type: "error", code: "ARGS" }], line);
+    }
+});
+
+async function connectedUsb(t) {
+    const advance = useUsbClock(t);
+    const usb = simulateUsb();
+    t.after(() => usb.controller.dispose());
+    usb.controller.connect();
+    await settle();
+    return { usb, advance };
+}
+
+test("a calibration step writes its command and resolves with the Oplà's measurement", async t => {
+    const { usb } = await connectedUsb(t);
+
+    const rest = usb.controller.calibrationStep("rest");
+    await settle();
+    assert.ok(usb.writes.includes("CAL:REST\n"));
+    usb.feed("CALREST:10,-20,990\n");
+    assert.deepEqual(await rest, { ok: true, values: [10, -20, 990], reason: null });
+
+    const move = usb.controller.calibrationStep("move");
+    await settle();
+    assert.ok(usb.writes.includes("CAL:MOVE\n"));
+    usb.feed("CALREST:1,1,1\nCALMOVE:900,600,-50,0\n");
+    assert.deepEqual(await move, { ok: true, values: [900, 600, -50, 0], reason: null });
+});
+
+test("CALFAIL and a silent Oplà end the step without a measurement", async t => {
+    const { usb, advance } = await connectedUsb(t);
+
+    const failed = usb.controller.calibrationStep("move");
+    await settle();
+    usb.feed("CALFAIL:MOVE\n");
+    assert.deepEqual(await failed, { ok: false, values: [], reason: "failed" });
+
+    const silent = usb.controller.calibrationStep("rest");
+    await settle();
+    // Keep the connection alive with PONGs while the step waits
+    for (let i = 0; i < 3; i++) {
+        await advance(4000);
+        const ping = usb.writes.filter(w => w.startsWith("PING:")).at(-1);
+        usb.feed(ping.replace("PING", "PONG"));
+        await settle();
+    }
+    assert.deepEqual(await silent, { ok: false, values: [], reason: "timeout" });
+});
+
+test("applying a calibration writes REST, RIGHT and MOVES and waits for CFG:OK", async t => {
+    const { usb } = await connectedUsb(t);
+    const lines = ["REST:0,0,1000", "RIGHT:1000,0,0", "MOVES:900,2400,600,500,250"];
+
+    const applied = usb.controller.applyCalibration(lines);
+    await settle();
+    assert.deepEqual(usb.writes.filter(w => !w.startsWith("PING:")), lines.map(l => l + "\n"));
+    usb.feed("CFG:OK\n");
+    assert.equal(await applied, true);
+
+    await usb.controller.endCalibration();
+    assert.ok(usb.writes.includes("CAL:END\n"));
+});
+
+test("calibration commands without a connection answer at once", async () => {
+    const usb = simulateUsb();
+    assert.deepEqual(await usb.controller.calibrationStep("rest"), { ok: false, values: [], reason: "notConnected" });
+    assert.equal(await usb.controller.applyCalibration(["REST:0,0,1000"]), false);
+    await usb.controller.dispose();
 });

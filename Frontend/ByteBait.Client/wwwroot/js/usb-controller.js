@@ -17,6 +17,9 @@ function parseLine(line) {
     if (command === "ERR" || !line) return null;
     if (line === "HELLO:USB:1") return { type: "hello" };
     if (command === "HELLO") return { type: "error", code: "ARGS" };
+    if (command === "HOOK") {
+        return value === undefined ? { type: "hook" } : { type: "error", code: "ARGS" };
+    }
 
     if (command === "PONG" || command === "THROW") {
         if (thirdField !== undefined || !/^-?\d+$/.test(value)) {
@@ -29,10 +32,30 @@ function parseLine(line) {
         return strength <= 100 ? { type: "throw", strength } : { type: "error", code: "RANGE" };
     }
 
+    // Calibration replies (S3.17, docs/protocol.md section 11), whole numbers in milli-g
+    if (command === "CALREST" || command === "CALMOVE") {
+        const count = command === "CALREST" ? 3 : 4;
+        if (thirdField !== undefined || !numberList(count).test(value ?? "")) return { type: "error", code: "ARGS" };
+        return { type: command === "CALREST" ? "calRest" : "calMove", values: value.split(",").map(Number) };
+    }
+    if (command === "CALFAIL") {
+        return thirdField === undefined && /^(REST|MOVE)$/.test(value ?? "")
+            ? { type: "calFail", step: value } : { type: "error", code: "ARGS" };
+    }
+    if (line === "CFG:OK") return { type: "cfgOk" };
+
     // These valid v1 messages belong to later fishing actions.
-    if (/^(HOOK|YANK|TILT:[LR]|HOLD:[01])$/.test(line)) return null;
+    if (/^(YANK|TILT:[LR]|HOLD:[01])$/.test(line)) return null;
     return { type: "error", code: "UNKNOWN" };
 }
+
+function numberList(count) {
+    return new RegExp(`^-?\\d{1,5}(,-?\\d{1,5}){${count - 1}}$`);
+}
+
+// How long the game waits for the Oplà to answer one calibration step. The Oplà gives up after 10 s itself.
+const calibrationReplyMs = 12000;
+const configReplyMs = 3000;
 
 /** Creates one bounded line buffer per connection. A discarded suffix cannot become a new cast. */
 export function createUsbLineReader() {
@@ -63,7 +86,7 @@ function assessThrow(session, strength, receivedAtMs) {
     if (session.oneWayMs === null) return { ...result, reason: "missingLatency" };
 
     const castTimeMs = receivedAtMs - throwWindowMs - session.oneWayMs;
-    const frame = session.meter?.readMeterAt(session.canvas, castTimeMs);
+    const frame = session.game?.readMeterAt(castTimeMs);
     if (!frame) return { ...result, reason: "missingHistory" };
 
     // A single painted frame may cover several trigger times. Keep the trigger time for the cast.
@@ -87,8 +110,11 @@ export function createUsbController(receiver, serial = navigator.serial) {
         if (session.endState) return;
         session.endState = reason;
         session.unsubscribeZone?.();
+        globalThis.document?.removeEventListener("visibilitychange", checkVisibleConnection);
+        session.game?.disconnectCast();
         clearTimeout(session.timer);
         session.pendingPings.clear();
+        session.waiter?.finish(null);
         const stopWriter = turnOff && session.desiredZone !== null
             ? finishLedOutput(session) : session.writer?.abort();
         session.ioStopped = Promise.allSettled([session.reader?.cancel(), stopWriter]);
@@ -112,6 +138,11 @@ export function createUsbController(receiver, serial = navigator.serial) {
     function isLiveAt(session, now) {
         if (now >= session.deadline) stopSession(session, "timedOut");
         return !session.endState;
+    }
+
+    // On returning from a suspended tab the heartbeat timer may still be queued.
+    function checkVisibleConnection() {
+        if (!document.hidden && active) isLiveAt(active, performance.now());
     }
 
     /** Serialize PING, ERR and LED on the port's single writer. Ignore queued work after teardown. */
@@ -195,9 +226,22 @@ export function createUsbController(receiver, serial = navigator.serial) {
             const notifications = [];
             for (const event of read(value)) {
                 if (event.type === "throw") {
-                    notifications.push(notify("OnUsbThrow", assessThrow(session, event.strength, receivedAtMs)));
+                    if (session.game?.hasCast()) {
+                        notifications.push(notify("OnAdditionalThrow"));
+                        continue;
+                    }
+                    const result = assessThrow(session, event.strength, receivedAtMs);
+                    if (result.zone) {
+                        result.attemptId = session.game.beginCast(receivedAtMs);
+                    }
+                    notifications.push(notify("OnUsbThrow", result));
+                } else if (event.type === "hook") {
+                    // HOOK carries no device timestamp. Pass the browser's receipt time directly.
+                    notifications.push(notify("OnUsbHook", receivedAtMs));
                 } else if (event.type === "pong") {
                     notifications.push(acceptPong(session, event.counter, receivedAtMs));
+                } else if (session.waiter?.types.includes(event.type)) {
+                    session.waiter.finish(event);
                 } else if (event.type === "error" && !errorQueued && receivedAtMs >= nextErrorAt) {
                     errorQueued = true;
                     void writeLine(session, "ERR:" + event.code, sentAt => {
@@ -226,7 +270,8 @@ export function createUsbController(receiver, serial = navigator.serial) {
             session.reader = session.port.readable.getReader();
             session.writer = session.port.writable.getWriter();
             startProbes(session);
-            session.unsubscribeZone = session.meter?.subscribeZone(session.canvas, zone => queueLed(session, zone));
+            globalThis.document?.addEventListener("visibilitychange", checkVisibleConnection);
+            session.unsubscribeZone = session.game?.subscribeZone(zone => queueLed(session, zone));
             await Promise.all([notify("OnUsbStatus", "connected"), receive(session)]);
         } catch {
             endState = session.opened ? "readFailed" : "openFailed";
@@ -248,13 +293,13 @@ export function createUsbController(receiver, serial = navigator.serial) {
         }
     }
 
-    function connect(canvas, meter) {
+    function connect(game) {
         if (disposed || active || !serial) return;
         const session = {
-            canvas, meter, oneWayMs: null,
+            game, oneWayMs: null,
             desiredZone: null, lastLedZone: null, ledQueued: false, unsubscribeZone: null,
             port: null, opened: false, reader: null, writer: null, endState: null,
-            writes: Promise.resolve(), pendingPings: new Map(), timer: null,
+            writes: Promise.resolve(), pendingPings: new Map(), timer: null, waiter: null,
         };
         active = session;
         session.done = run(session).catch(error => {
@@ -274,11 +319,64 @@ export function createUsbController(receiver, serial = navigator.serial) {
         if (active?.port === event.target) stopSession(active, "disconnected");
     }
 
+    // ---------- Calibration (S3.17) ----------
+    // One reply at a time. The waiter is set before the command is written, so a fast reply isn't missed.
+    function waitFor(session, types, timeoutMs) {
+        return new Promise(resolve => {
+            session.waiter?.finish(null);
+            const waiter = {
+                types,
+                finish(event) {
+                    clearTimeout(timer);
+                    if (session.waiter === waiter) session.waiter = null;
+                    resolve(event);
+                },
+            };
+            const timer = setTimeout(() => waiter.finish(null), timeoutMs);
+            session.waiter = waiter;
+        });
+    }
+
+    function connectedSession() {
+        return active && !active.endState && active.writer ? active : null;
+    }
+
+    /** Asks the Oplà to measure the rest position ("rest") or the next movement ("move"). */
+    async function calibrationStep(step) {
+        const session = connectedSession();
+        if (!session) return { ok: false, values: [], reason: "notConnected" };
+        const rest = step === "rest";
+        const reply = waitFor(session, [rest ? "calRest" : "calMove", "calFail"], calibrationReplyMs);
+        void writeLine(session, rest ? "CAL:REST" : "CAL:MOVE");
+        const event = await reply;
+        if (!event) return { ok: false, values: [], reason: "timeout" };
+        if (event.type === "calFail") return { ok: false, values: [], reason: "failed" };
+        return { ok: true, values: event.values, reason: null };
+    }
+
+    /** Ends the calibration, so the Oplà looks for throws again. */
+    async function endCalibration() {
+        const session = connectedSession();
+        if (session) await writeLine(session, "CAL:END");
+    }
+
+    /** Sends the player's calibration (REST, RIGHT, MOVES). True when the Oplà answered CFG:OK. */
+    async function applyCalibration(lines) {
+        const session = connectedSession();
+        if (!session) return false;
+        const reply = waitFor(session, ["cfgOk"], configReplyMs);
+        for (const line of lines) void writeLine(session, line);
+        return Boolean(await reply);
+    }
+
     serial?.addEventListener("disconnect", onDisconnect);
     return {
         isSupported: () => Boolean(serial),
         connect,
         disconnect,
+        calibrationStep,
+        endCalibration,
+        applyCalibration,
         async dispose() {
             disposed = true;
             serial?.removeEventListener("disconnect", onDisconnect);

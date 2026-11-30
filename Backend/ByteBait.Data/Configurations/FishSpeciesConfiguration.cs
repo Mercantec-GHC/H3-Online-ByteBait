@@ -1,4 +1,5 @@
 using ByteBait.Data.Entities;
+using ByteBait.Data.Seed;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -19,8 +20,12 @@ public class FishSpeciesConfiguration : IEntityTypeConfiguration<FishSpecies>
 
         builder.HasKey(f => f.Id);
 
-        builder.HasIndex(f => f.Name).IsUnique();
+        // The same species can live on several lanes with its own rarity, size and price
+        builder.HasIndex(f => new { f.LaneId, f.Name }).IsUnique();
         builder.Property(f => f.Name).HasMaxLength(50);
+
+        // Mapped to the system column xmin, so no column is added to the table
+        builder.Property(f => f.Version).IsRowVersion();
 
         builder.Property(f => f.Rarity).HasLowercaseConversion();
         builder.Property(f => f.Depth).HasLowercaseConversion();
@@ -29,5 +34,7 @@ public class FishSpeciesConfiguration : IEntityTypeConfiguration<FishSpecies>
             .WithMany(l => l.FishSpecies)
             .HasForeignKey(f => f.LaneId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasData(FishSpeciesSeed.All);
     }
 }

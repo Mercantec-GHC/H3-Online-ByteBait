@@ -2,6 +2,8 @@
 #include "protocol.h"
 #include "config.h"
 #include "leds.h"
+#include "motion.h"
+#include "buzzer.h"
 
 #if __has_include("arduino_secrets.h")
 #include "arduino_secrets.h"
@@ -25,21 +27,103 @@ static void sendErr(const char* code) {
   Serial.println(code);
 }
 
-// Handle one complete line from the game
-static void handleLine(char* line) {
-  char* cmd = strtok(line, ":");
-  char* a1  = strtok(nullptr, ":");
-  if (!cmd) return;
-
-  if (!strcmp(cmd, "PING") && a1) {
-    Serial.print("PONG:");
-    Serial.println(a1);
-  } else if (!strcmp(cmd, "LED") && a1) {
-    if (!ledsSetByName(a1)) sendErr("RANGE");
-  // TODO(#19): } else if (!strcmp(cmd, "BUZZ") && a1) { BUZZ:LOST -> buzzerPlayLost()
-  } else {
-    sendErr("UNKNOWN");
+static bool isNumber(const char* s) {
+  for (; *s; s++) {
+    if (*s < '0' || *s > '9') return false;
   }
+  return true;
+}
+
+static void handlePing(const char* n) {
+  if (!isNumber(n)) { sendErr("RANGE"); return; }   // n is a counter (docs/protocol.md)
+  Serial.print("PONG:");
+  Serial.println(n);
+}
+
+static void handleLed(const char* color) {
+  if (!ledsSetByName(color)) { sendErr("RANGE"); return; }
+  // A new timing meter (red/yellow) means the next cast is coming: the fight is over.
+  if (!strcmp(color, "RED") || !strcmp(color, "YELLOW")) motionMeterStarted();
+}
+
+static void handleBuzz(const char* sound) {
+  if (strcmp(sound, "LOST")) { sendErr("RANGE"); return; }
+  buzzerPlayLost();
+  motionStopFight();                             // the fish is gone: back to cast mode
+}
+
+// ---------- Player calibration from the game (S3.17, docs/protocol.md section 11) ----------
+
+// Exactly n whole numbers separated by commas, e.g. "20,-10,990". Each at most 5 digits, so the line stays short.
+static bool parseInts(const char* s, int* out, int n) {
+  for (int i = 0; i < n; i++) {
+    bool negative = (*s == '-');
+    if (negative) s++;
+    int digits = 0;
+    long value = 0;
+    while (*s >= '0' && *s <= '9') {
+      value = value * 10 + (*s - '0');
+      s++;
+      if (++digits > 5) return false;
+    }
+    if (digits == 0) return false;
+    out[i] = (int)(negative ? -value : value);
+    if (i < n - 1) {
+      if (*s != ',') return false;
+      s++;
+    }
+  }
+  return *s == 0;                                // nothing after the last number
+}
+
+static void handleCal(const char* step) {
+  if      (!strcmp(step, "REST")) motionCalRest();
+  else if (!strcmp(step, "MOVE")) motionCalMove();
+  else if (!strcmp(step, "END"))  motionCalEnd();
+  else sendErr("RANGE");
+}
+
+static void handleRest(const char* arg) {
+  int v[3];
+  if (!parseInts(arg, v, 3)) { sendErr("ARGS"); return; }
+  if (!motionSetPlayerRest(v)) sendErr("RANGE");
+}
+
+static void handleRight(const char* arg) {
+  int v[3];
+  if (!parseInts(arg, v, 3)) { sendErr("ARGS"); return; }
+  if (!motionSetPlayerRight(v)) sendErr("RANGE");
+}
+
+// MOVE:H,<up>,<side>,<fwd> (H, Y, R or L). CFG:OK when the last of REST, RIGHT and the four motions has arrived.
+static void handleMove(const char* arg) {
+  int v[3];
+  if (arg[0] == 0 || arg[1] != ',' || !parseInts(arg + 2, v, 3)) { sendErr("ARGS"); return; }
+  int result = motionSetPlayerMove(arg[0], v);
+  if (result == MOVE_INVALID) sendErr("RANGE");
+  else if (result == MOVE_APPLIED) Serial.println("CFG:OK");   // the player's calibration is in use
+}
+
+// Handle one complete line from the game. Every command from the game has exactly one argument.
+// Not strtok(): it skips empty and extra parts, so "LED::RED" and "LED:RED:EXTRA" would pass as LED:RED.
+static void handleLine(char* line) {
+  if (line[0] == 0) return;                      // an empty line is not a message
+
+  char* arg = strchr(line, ':');
+  if (arg) *arg++ = 0;                           // line is now the command, arg the rest
+
+  bool known = !strcmp(line, "PING") || !strcmp(line, "LED") || !strcmp(line, "BUZZ")
+            || !strcmp(line, "CAL") || !strcmp(line, "REST") || !strcmp(line, "RIGHT") || !strcmp(line, "MOVE");
+  if (!known) { sendErr("UNKNOWN"); return; }
+  if (!arg || !*arg || strchr(arg, ':')) { sendErr("ARGS"); return; }   // missing, empty or extra parts
+
+  if      (!strcmp(line, "PING"))  handlePing(arg);
+  else if (!strcmp(line, "LED"))   handleLed(arg);
+  else if (!strcmp(line, "BUZZ"))  handleBuzz(arg);
+  else if (!strcmp(line, "CAL"))   handleCal(arg);
+  else if (!strcmp(line, "REST"))  handleRest(arg);
+  else if (!strcmp(line, "RIGHT")) handleRight(arg);
+  else                             handleMove(arg);
 }
 
 void protocolPoll() {
@@ -73,26 +157,72 @@ void protocolSendThrow(int strength) {
 #else
   Serial.print("THROW:");
   Serial.println(strength);
+  motionStartFight();   // after a cast the motions (hook, tilt, hold, yank) take over
 #endif
 }
 
-// ---------- New messages from the Oplà to the game (#17) ----------
+// ---------- Motion messages from the Oplà to the game (#17) ----------
+// Not sent in the WiFi probe build: there Serial is only a log for the throw test.
 void protocolSendHook() {
-  // TODO(#17): send "HOOK"
+#if !WIFI_THROW_PROBE
+  Serial.println("HOOK");
+#endif
 }
 
 void protocolSendTilt(char dir) {
+#if !WIFI_THROW_PROBE
+  Serial.print("TILT:");
+  Serial.println(dir == 'L' ? "L" : "R");
+#else
   (void)dir;
-  // TODO(#17): send "TILT:L" or "TILT:R"
+#endif
 }
 
 void protocolSendHold(bool still) {
+#if !WIFI_THROW_PROBE
+  Serial.println(still ? "HOLD:1" : "HOLD:0");
+#else
   (void)still;
-  // TODO(#17): send "HOLD:1" (still) or "HOLD:0" (moving)
+#endif
 }
 
 void protocolSendYank() {
-  // TODO(#17): send "YANK"
+#if !WIFI_THROW_PROBE
+  Serial.println("YANK");
+#endif
+}
+
+// ---------- Calibration replies (S3.17). Values in milli-g, so they are whole numbers and the line stays short. ----------
+static int milli(float g) {
+  return constrain((int)lroundf(g * 1000.0f), -9999, 9999);
+}
+
+void protocolSendCalRest(float x, float y, float z) {
+#if !WIFI_THROW_PROBE
+  Serial.print("CALREST:");
+  Serial.print(milli(x)); Serial.print(',');
+  Serial.print(milli(y)); Serial.print(',');
+  Serial.println(milli(z));
+#endif
+}
+
+void protocolSendCalMove(float up, float hx, float hy, float hz) {
+#if !WIFI_THROW_PROBE
+  Serial.print("CALMOVE:");
+  Serial.print(milli(up)); Serial.print(',');
+  Serial.print(milli(hx)); Serial.print(',');
+  Serial.print(milli(hy)); Serial.print(',');
+  Serial.println(milli(hz));
+#endif
+}
+
+void protocolSendCalFail(const char* step) {
+#if !WIFI_THROW_PROBE
+  Serial.print("CALFAIL:");
+  Serial.println(step);
+#else
+  (void)step;
+#endif
 }
 
 // TODO(#38): everything that writes to / reads from Serial here must go through link* (link.h),
