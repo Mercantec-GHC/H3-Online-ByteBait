@@ -11,9 +11,8 @@ public class PlayerCalibrationConfiguration : IEntityTypeConfiguration<PlayerCal
         builder.ToTable("player_calibrations", table =>
         {
             table.HasCheckConstraint("ck_player_calibrations_grip", LowercaseEnum.Check<Grip>("grip"));
-            table.HasCheckConstraint("ck_player_calibrations_limits_positive",
-                "hook_g > 0 AND yank_g > 0 AND right_g > 0 AND left_g > 0");
-            table.HasCheckConstraint("ck_player_calibrations_yank_above_hook", "yank_g > hook_g");
+            // "Right" goes to the right and "left" to the left, or the two can't be told apart
+            table.HasCheckConstraint("ck_player_calibrations_sides", "right_side_g > 0 AND left_side_g < 0");
         });
 
         // One calibration per player. Calibrating again replaces it.

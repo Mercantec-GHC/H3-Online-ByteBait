@@ -23,19 +23,25 @@ namespace ByteBait.Data.Migrations
                     right_x = table.Column<double>(type: "double precision", nullable: false),
                     right_y = table.Column<double>(type: "double precision", nullable: false),
                     right_z = table.Column<double>(type: "double precision", nullable: false),
-                    hook_g = table.Column<double>(type: "double precision", nullable: false),
-                    yank_g = table.Column<double>(type: "double precision", nullable: false),
-                    right_g = table.Column<double>(type: "double precision", nullable: false),
-                    left_g = table.Column<double>(type: "double precision", nullable: false),
-                    side_up_g = table.Column<double>(type: "double precision", nullable: false),
+                    hook_up_g = table.Column<double>(type: "double precision", nullable: false),
+                    hook_side_g = table.Column<double>(type: "double precision", nullable: false),
+                    hook_fwd_g = table.Column<double>(type: "double precision", nullable: false),
+                    yank_up_g = table.Column<double>(type: "double precision", nullable: false),
+                    yank_side_g = table.Column<double>(type: "double precision", nullable: false),
+                    yank_fwd_g = table.Column<double>(type: "double precision", nullable: false),
+                    right_up_g = table.Column<double>(type: "double precision", nullable: false),
+                    right_side_g = table.Column<double>(type: "double precision", nullable: false),
+                    right_fwd_g = table.Column<double>(type: "double precision", nullable: false),
+                    left_up_g = table.Column<double>(type: "double precision", nullable: false),
+                    left_side_g = table.Column<double>(type: "double precision", nullable: false),
+                    left_fwd_g = table.Column<double>(type: "double precision", nullable: false),
                     calibrated_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: false, defaultValueSql: "now()")
                 },
                 constraints: table =>
                 {
                     table.PrimaryKey("pk_player_calibrations", x => x.player_id);
                     table.CheckConstraint("ck_player_calibrations_grip", "grip IN ('horizontal', 'vertical')");
-                    table.CheckConstraint("ck_player_calibrations_limits_positive", "hook_g > 0 AND yank_g > 0 AND right_g > 0 AND left_g > 0");
-                    table.CheckConstraint("ck_player_calibrations_yank_above_hook", "yank_g > hook_g");
+                    table.CheckConstraint("ck_player_calibrations_sides", "right_side_g > 0 AND left_side_g < 0");
                     table.ForeignKey(
                         name: "fk_player_calibrations_players_player_id",
                         column: x => x.player_id,

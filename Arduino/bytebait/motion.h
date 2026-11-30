@@ -25,4 +25,6 @@ bool motionCalActive();     // true from CAL:REST/CAL:MOVE until CAL:END (throws
 
 bool motionSetPlayerRest(const int restMg[3]);    // REST:  rest position (milli-g)
 bool motionSetPlayerRight(const int rightMilli[3]); // RIGHT: the player's "right" direction (unit vector x 1000)
-bool motionSetPlayerMoves(const int movesMg[5]);  // MOVES: hook, yank, right, left, side-up (milli-g). Applies all three.
+// MOVE:<H|Y|R|L>,<up>,<side>,<fwd>: one of the player's motions (milli-g). The last of the six lines applies them all.
+enum MoveResult { MOVE_INVALID, MOVE_STORED, MOVE_APPLIED };
+int motionSetPlayerMove(char code, const int moveMg[3]);

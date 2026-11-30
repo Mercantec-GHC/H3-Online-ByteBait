@@ -95,11 +95,18 @@ erDiagram
         double right_x "retning for højre"
         double right_y
         double right_z
-        double hook_g
-        double yank_g "større end hook_g"
-        double right_g
-        double left_g
-        double side_up_g
+        double hook_up_g "ryk: op, side, frem"
+        double hook_side_g
+        double hook_fwd_g
+        double yank_up_g "yank: op, side, frem"
+        double yank_side_g
+        double yank_fwd_g
+        double right_up_g
+        double right_side_g "over 0"
+        double right_fwd_g
+        double left_up_g
+        double left_side_g "under 0"
+        double left_fwd_g
         timestamptz calibrated_at
     }
     casts {

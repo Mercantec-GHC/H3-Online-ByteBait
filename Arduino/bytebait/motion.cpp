@@ -71,10 +71,16 @@ static long  calN = 0;
 // The player's calibration, sent by the game after CAL:END or when the Oplà is connected
 static bool  playerConfigured = false;
 static bool  pendingRest = false, pendingRight = false;
-static float pendRx = 0, pendRy = 0, pendRz = 1;     // REST, waits for MOVES
-static float pendDx = 1, pendDy = 0, pendDz = 0;     // RIGHT, waits for MOVES
+static uint8_t pendingMoves = 0;                     // one bit per motion received (MOVE:H/Y/R/L)
+static float pendRx = 0, pendRy = 0, pendRz = 1;     // REST, waits for all four MOVE
+static float pendDx = 1, pendDy = 0, pendDz = 0;     // RIGHT, waits for all four MOVE
 static float rightX = 1, rightY = 0, rightZ = 0;     // the player's "right" (unit vector, sensor axes)
-static float pHook = 0, pYank = 0, pRight = 0, pLeft = 0, pSideUp = 0;   // the player's typical motions (g)
+
+// The player's typical motions: up, side (+ right) and fwd in g, in the order hook, yank, right, left
+enum PlayerMove { PM_HOOK, PM_YANK, PM_RIGHT, PM_LEFT, PM_COUNT };
+static float pendMove[PM_COUNT][3];
+static float playerMove[PM_COUNT][3];
+static float playerTrigger = 0.5f;                   // half of the player's softest motion starts a measurement
 
 static float curUx = 0, curUy = 0, curUz = 1;    // the latest "up" direction, used when a motion is classified
 
@@ -153,21 +159,36 @@ bool motionSetPlayerRight(const int rightMilli[3]) {
   return true;
 }
 
-bool motionSetPlayerMoves(const int movesMg[5]) {
-  if (!pendingRest || !pendingRight) return false;   // REST and RIGHT come first
-  for (int i = 0; i < 4; i++) if (movesMg[i] <= 0) return false;
-  if (movesMg[1] <= movesMg[0]) return false;        // a yank is harder than a hook
+int motionSetPlayerMove(char code, const int moveMg[3]) {
+  int i;
+  switch (code) {
+    case 'H': i = PM_HOOK; break;
+    case 'Y': i = PM_YANK; break;
+    case 'R': i = PM_RIGHT; break;
+    case 'L': i = PM_LEFT; break;
+    default: return MOVE_INVALID;
+  }
+  if (i == PM_RIGHT && moveMg[1] <= 0) return MOVE_INVALID;   // a pull right goes right
+  if (i == PM_LEFT && moveMg[1] >= 0) return MOVE_INVALID;    // and a pull left goes left
+  for (int a = 0; a < 3; a++) pendMove[i][a] = moveMg[a] / 1000.0f;
+  pendingMoves |= (1 << i);
+
+  // All six lines are here: use the player's calibration from now on
+  if (!pendingRest || !pendingRight || pendingMoves != (1 << PM_COUNT) - 1) return MOVE_STORED;
   rightX = pendDx; rightY = pendDy; rightZ = pendDz;
-  pHook = movesMg[0] / 1000.0f;
-  pYank = movesMg[1] / 1000.0f;
-  pRight = movesMg[2] / 1000.0f;
-  pLeft = movesMg[3] / 1000.0f;
-  pSideUp = movesMg[4] / 1000.0f;
-  gx = pendRx; gy = pendRy; gz = pendRz;             // start from the player's own rest position
+  float softest = 1e6f;
+  for (int m = 0; m < PM_COUNT; m++) {
+    for (int a = 0; a < 3; a++) playerMove[m][a] = pendMove[m][a];
+    float size = sqrt(sq(playerMove[m][0]) + sq(playerMove[m][1]) + sq(playerMove[m][2]));
+    if (size < softest) softest = size;
+  }
+  playerTrigger = max(0.5f * softest, 0.15f);         // never so low that noise starts a measurement
+  gx = pendRx; gy = pendRy; gz = pendRz;               // start from the player's own rest position
   gravityKnown = true;
   playerConfigured = true;
   pendingRest = pendingRight = false;
-  return true;
+  pendingMoves = 0;
+  return MOVE_APPLIED;
 }
 
 // One measurement for the game while it calibrates. Returns nothing: the answer is sent as CALREST/CALMOVE/CALFAIL.
@@ -226,8 +247,9 @@ static void calUpdate(unsigned long now, float x, float y, float z, float mag, f
   }
 }
 
-// With the player's calibration: pick the player's own motion that this movement is closest to.
-// "Pull to the side and lift" is then a pull to the side if that is how the player calibrated it.
+// With the player's calibration: pick the player's own motion that this movement is closest to, in three
+// directions: up, side and fwd. A yank pulled back like a reverse cast is then a yank, and "pull to the side and
+// lift" is a pull to the side, if that is how the player calibrated them.
 static void classifyPlayer() {
   // The player's "right" with the part along "up" removed, so a rod held at a new angle still works
   float along = rightX * curUx + rightY * curUy + rightZ * curUz;
@@ -235,21 +257,32 @@ static void classifyPlayer() {
   float sl = sqrt(sx * sx + sy * sy + sz * sz);
   if (sl >= 0.3f) { sx /= sl; sy /= sl; sz /= sl; }
   else { sx = rightX; sy = rightY; sz = rightZ; }   // "right" almost along "up": use it as it is
-  float lat = lobeX * sx + lobeY * sy + lobeZ * sz; // + = right, - = left (the first push decides)
+
+  // Fwd = up x right, the same as the game's CalibrationMath
+  float fx = curUy * sz - curUz * sy, fy = curUz * sx - curUx * sz, fz = curUx * sy - curUy * sx;
+
+  float point[3] = {
+    peakUp,
+    lobeX * sx + lobeY * sy + lobeZ * sz,           // + = right, - = left (the first push decides)
+    lobeX * fx + lobeY * fy + lobeZ * fz,
+  };
 
   // Too weak to be any of the player's motions
-  if (peakUp < 0.5f * pHook && fabs(lat) < 0.5f * min(pRight, pLeft)) return;
+  if (sqrt(sq(point[0]) + sq(point[1]) + sq(point[2])) < playerTrigger) return;
 
-  float dHook  = sq(peakUp - pHook)   + sq(lat);
-  float dYank  = sq(peakUp - pYank)   + sq(lat);
-  float dRight = sq(peakUp - pSideUp) + sq(lat - pRight);
-  float dLeft  = sq(peakUp - pSideUp) + sq(lat + pLeft);
+  int best = PM_HOOK;
+  float bestDist = 1e9f;
+  for (int m = 0; m < PM_COUNT; m++) {
+    float d = sq(point[0] - playerMove[m][0]) + sq(point[1] - playerMove[m][1]) + sq(point[2] - playerMove[m][2]);
+    if (d < bestDist) { bestDist = d; best = m; }
+  }
 
-  float best = min(min(dHook, dYank), min(dRight, dLeft));
-  if      (best == dRight) protocolSendTilt('R');
-  else if (best == dLeft)  protocolSendTilt('L');
-  else if (best == dYank)  protocolSendYank();
-  else                     protocolSendHook();
+  switch (best) {
+    case PM_RIGHT: protocolSendTilt('R'); break;
+    case PM_LEFT:  protocolSendTilt('L'); break;
+    case PM_YANK:  protocolSendYank(); break;
+    default:       protocolSendHook(); break;
+  }
 }
 
 // One decision per motion: sideways pull, yank or hook (in that order of priority).
@@ -351,7 +384,7 @@ void motionUpdate() {
 
   // =====================  Hook / tilt / yank  =====================
   // With the player's calibration, half of the player's softest motion starts a measurement
-  const float trigger = playerConfigured ? 0.5f * min(pHook, min(pRight, pLeft)) : MOTION_TRIGGER_G * k;
+  const float trigger = playerConfigured ? playerTrigger : MOTION_TRIGGER_G * k;
 
   switch (mState) {
     case M_SETTLING: {

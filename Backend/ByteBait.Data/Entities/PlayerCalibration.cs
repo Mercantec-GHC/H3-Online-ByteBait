@@ -1,8 +1,14 @@
 namespace ByteBait.Data.Entities;
 
-// The player's own Oplà calibration (S3.17). The game measures it the first time and works out the limits,
-// so a hook, a yank and a pull to each side are recognised however the player holds the Oplà.
+// The player's own Oplà calibration (S3.17). The game measures the player's motions the first time, so a hook,
+// a yank and a pull to each side are recognised however the player holds the Oplà and however they move.
 // Saved on the account, so it follows the player to another PC.
+//
+// Every motion is stored as how far it typically goes in three directions (g):
+//  - Up: along gravity, from the rest position
+//  - Side: along the player's "right" (+) or "left" (-)
+//  - Fwd: the third direction, forward or back. A yank pulled back like a reverse cast shows up here.
+// The Oplà sends the motion that a new movement is closest to (docs/protocol.md section 11).
 public class PlayerCalibration
 {
     public Guid PlayerId { get; set; }
@@ -19,26 +25,40 @@ public class PlayerCalibration
     public double RestZ { get; set; }
 
     // The direction the player calls "right", as a unit vector in the Oplà sensor's axes. It depends on the grip,
-    // so a fixed sensor axis can't be used. "Left" is the opposite direction.
+    // so a fixed sensor axis can't be used.
     public double RightX { get; set; }
 
     public double RightY { get; set; }
 
     public double RightZ { get; set; }
 
-    // The player's typical motions in g, the average of the calibration tries. The Oplà picks the motion that a new
-    // movement is closest to. A yank is a harder pull up than a hook, so YankG is larger than HookG.
-    public double HookG { get; set; }
+    // Pull up (HOOK)
+    public double HookUpG { get; set; }
 
-    public double YankG { get; set; }
+    public double HookSideG { get; set; }
 
-    // How far a pull to each side goes sideways
-    public double RightG { get; set; }
+    public double HookFwdG { get; set; }
 
-    public double LeftG { get; set; }
+    // Yank: the player's own hard pull, e.g. up or back
+    public double YankUpG { get; set; }
 
-    // How far a pull to the side also goes up. Some players lift while they pull, so it isn't always 0.
-    public double SideUpG { get; set; }
+    public double YankSideG { get; set; }
+
+    public double YankFwdG { get; set; }
+
+    // Pull right (TILT:R). RightSideG is above 0.
+    public double RightUpG { get; set; }
+
+    public double RightSideG { get; set; }
+
+    public double RightFwdG { get; set; }
+
+    // Pull left (TILT:L). LeftSideG is below 0.
+    public double LeftUpG { get; set; }
+
+    public double LeftSideG { get; set; }
+
+    public double LeftFwdG { get; set; }
 
     // UTC, set every time the player calibrates
     public DateTime CalibratedAt { get; set; }

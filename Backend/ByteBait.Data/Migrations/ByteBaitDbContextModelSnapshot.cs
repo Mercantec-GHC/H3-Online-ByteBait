@@ -889,13 +889,29 @@ namespace ByteBait.Data.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("grip");
 
-                    b.Property<double>("HookG")
+                    b.Property<double>("HookFwdG")
                         .HasColumnType("double precision")
-                        .HasColumnName("hook_g");
+                        .HasColumnName("hook_fwd_g");
 
-                    b.Property<double>("LeftG")
+                    b.Property<double>("HookSideG")
                         .HasColumnType("double precision")
-                        .HasColumnName("left_g");
+                        .HasColumnName("hook_side_g");
+
+                    b.Property<double>("HookUpG")
+                        .HasColumnType("double precision")
+                        .HasColumnName("hook_up_g");
+
+                    b.Property<double>("LeftFwdG")
+                        .HasColumnType("double precision")
+                        .HasColumnName("left_fwd_g");
+
+                    b.Property<double>("LeftSideG")
+                        .HasColumnType("double precision")
+                        .HasColumnName("left_side_g");
+
+                    b.Property<double>("LeftUpG")
+                        .HasColumnType("double precision")
+                        .HasColumnName("left_up_g");
 
                     b.Property<double>("RestX")
                         .HasColumnType("double precision")
@@ -909,9 +925,17 @@ namespace ByteBait.Data.Migrations
                         .HasColumnType("double precision")
                         .HasColumnName("rest_z");
 
-                    b.Property<double>("RightG")
+                    b.Property<double>("RightFwdG")
                         .HasColumnType("double precision")
-                        .HasColumnName("right_g");
+                        .HasColumnName("right_fwd_g");
+
+                    b.Property<double>("RightSideG")
+                        .HasColumnType("double precision")
+                        .HasColumnName("right_side_g");
+
+                    b.Property<double>("RightUpG")
+                        .HasColumnType("double precision")
+                        .HasColumnName("right_up_g");
 
                     b.Property<double>("RightX")
                         .HasColumnType("double precision")
@@ -925,13 +949,17 @@ namespace ByteBait.Data.Migrations
                         .HasColumnType("double precision")
                         .HasColumnName("right_z");
 
-                    b.Property<double>("SideUpG")
+                    b.Property<double>("YankFwdG")
                         .HasColumnType("double precision")
-                        .HasColumnName("side_up_g");
+                        .HasColumnName("yank_fwd_g");
 
-                    b.Property<double>("YankG")
+                    b.Property<double>("YankSideG")
                         .HasColumnType("double precision")
-                        .HasColumnName("yank_g");
+                        .HasColumnName("yank_side_g");
+
+                    b.Property<double>("YankUpG")
+                        .HasColumnType("double precision")
+                        .HasColumnName("yank_up_g");
 
                     b.HasKey("PlayerId")
                         .HasName("pk_player_calibrations");
@@ -940,9 +968,7 @@ namespace ByteBait.Data.Migrations
                         {
                             t.HasCheckConstraint("ck_player_calibrations_grip", "grip IN ('horizontal', 'vertical')");
 
-                            t.HasCheckConstraint("ck_player_calibrations_limits_positive", "hook_g > 0 AND yank_g > 0 AND right_g > 0 AND left_g > 0");
-
-                            t.HasCheckConstraint("ck_player_calibrations_yank_above_hook", "yank_g > hook_g");
+                            t.HasCheckConstraint("ck_player_calibrations_sides", "right_side_g > 0 AND left_side_g < 0");
                         });
                 });
 

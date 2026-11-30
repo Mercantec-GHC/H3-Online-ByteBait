@@ -95,11 +95,13 @@ static void handleRight(const char* arg) {
   if (!motionSetPlayerRight(v)) sendErr("RANGE");
 }
 
-static void handleMoves(const char* arg) {
-  int v[5];
-  if (!parseInts(arg, v, 5)) { sendErr("ARGS"); return; }
-  if (!motionSetPlayerMoves(v)) { sendErr("RANGE"); return; }
-  Serial.println("CFG:OK");                      // the player's calibration is in use
+// MOVE:H,<up>,<side>,<fwd> (H, Y, R or L). CFG:OK when the last of REST, RIGHT and the four motions has arrived.
+static void handleMove(const char* arg) {
+  int v[3];
+  if (arg[0] == 0 || arg[1] != ',' || !parseInts(arg + 2, v, 3)) { sendErr("ARGS"); return; }
+  int result = motionSetPlayerMove(arg[0], v);
+  if (result == MOVE_INVALID) sendErr("RANGE");
+  else if (result == MOVE_APPLIED) Serial.println("CFG:OK");   // the player's calibration is in use
 }
 
 // Handle one complete line from the game. Every command from the game has exactly one argument.
@@ -111,7 +113,7 @@ static void handleLine(char* line) {
   if (arg) *arg++ = 0;                           // line is now the command, arg the rest
 
   bool known = !strcmp(line, "PING") || !strcmp(line, "LED") || !strcmp(line, "BUZZ")
-            || !strcmp(line, "CAL") || !strcmp(line, "REST") || !strcmp(line, "RIGHT") || !strcmp(line, "MOVES");
+            || !strcmp(line, "CAL") || !strcmp(line, "REST") || !strcmp(line, "RIGHT") || !strcmp(line, "MOVE");
   if (!known) { sendErr("UNKNOWN"); return; }
   if (!arg || !*arg || strchr(arg, ':')) { sendErr("ARGS"); return; }   // missing, empty or extra parts
 
@@ -121,7 +123,7 @@ static void handleLine(char* line) {
   else if (!strcmp(line, "CAL"))   handleCal(arg);
   else if (!strcmp(line, "REST"))  handleRest(arg);
   else if (!strcmp(line, "RIGHT")) handleRight(arg);
-  else                             handleMoves(arg);
+  else                             handleMove(arg);
 }
 
 void protocolPoll() {

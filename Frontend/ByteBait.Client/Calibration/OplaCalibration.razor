@@ -49,10 +49,10 @@
     private static readonly StepInfo[] Steps =
     [
         new("rest", "Hold still", "Hold the Oplà still, the way you will fish…", 1),
-        new("hook", "Pull up", "Pull up once, like setting the hook", 3),
-        new("yank", "Yank", "Yank: a short, hard pull up", 3),
-        new("right", "Pull right", "Pull to the right", 3),
-        new("left", "Pull left", "Pull to the left", 3),
+        new("hook", CalibrationMath.Hook, "Pull up once, like setting the hook", 3),
+        new("yank", CalibrationMath.Yank, "Yank: your hardest, quickest pull, for example back towards you like a reverse cast", 3),
+        new("right", CalibrationMath.Right, "Pull to the right", 3),
+        new("left", CalibrationMath.Left, "Pull to the left", 3),
     ];
 
     private Stage stage = Stage.Loading;

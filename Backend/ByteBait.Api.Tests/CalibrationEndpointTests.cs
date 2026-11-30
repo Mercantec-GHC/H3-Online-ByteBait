@@ -46,7 +46,8 @@ public sealed class CalibrationEndpointTests : IClassFixture<ApiFactory>, IAsync
         }
     }
 
-    private static object Calibration(string grip = "horizontal", double hookG = 1.2, double yankG = 2.5) => new
+    // A yank pulled back like a reverse cast: little up, a lot of fwd
+    private static object Calibration(string grip = "horizontal", double hookUpG = 1.2) => new
     {
         grip,
         restX = 0.02,
@@ -55,11 +56,18 @@ public sealed class CalibrationEndpointTests : IClassFixture<ApiFactory>, IAsync
         rightX = 0.6,
         rightY = -0.8,
         rightZ = 0.0,
-        hookG,
-        yankG,
-        rightG = 0.8,
-        leftG = 0.7,
-        sideUpG = 0.3,
+        hookUpG,
+        hookSideG = 0.05,
+        hookFwdG = -0.3,
+        yankUpG = 0.4,
+        yankSideG = 0.0,
+        yankFwdG = -2.6,
+        rightUpG = 0.3,
+        rightSideG = 0.8,
+        rightFwdG = 0.1,
+        leftUpG = 0.2,
+        leftSideG = -0.7,
+        leftFwdG = 0.0,
     };
 
     [PostgresFact]
@@ -93,11 +101,11 @@ public sealed class CalibrationEndpointTests : IClassFixture<ApiFactory>, IAsync
         Assert.Equal(HttpStatusCode.OK, put.StatusCode);
         Assert.Equal("horizontal", get.GetProperty("grip").GetString());
         Assert.Equal(0.99, get.GetProperty("restZ").GetDouble(), 3);
-        Assert.Equal(1.2, get.GetProperty("hookG").GetDouble(), 3);
-        Assert.Equal(2.5, get.GetProperty("yankG").GetDouble(), 3);
-        Assert.Equal(0.8, get.GetProperty("rightG").GetDouble(), 3);
-        Assert.Equal(0.7, get.GetProperty("leftG").GetDouble(), 3);
-        Assert.Equal(0.3, get.GetProperty("sideUpG").GetDouble(), 3);
+        Assert.Equal(1.2, get.GetProperty("hookUpG").GetDouble(), 3);
+        Assert.Equal(-2.6, get.GetProperty("yankFwdG").GetDouble(), 3);
+        Assert.Equal(0.8, get.GetProperty("rightSideG").GetDouble(), 3);
+        Assert.Equal(-0.7, get.GetProperty("leftSideG").GetDouble(), 3);
+        Assert.Equal(0.3, get.GetProperty("rightUpG").GetDouble(), 3);
         Assert.Equal(0.6, get.GetProperty("rightX").GetDouble(), 3);
         Assert.Equal(-0.8, get.GetProperty("rightY").GetDouble(), 3);
         Assert.True(get.TryGetProperty("calibratedAt", out _));
@@ -107,12 +115,12 @@ public sealed class CalibrationEndpointTests : IClassFixture<ApiFactory>, IAsync
     public async Task Calibrating_again_replaces_the_old_calibration()
     {
         await _client.PutAsJsonAsync(Url, Calibration());
-        var put = await _client.PutAsJsonAsync(Url, Calibration(grip: "vertical", hookG: 0.9, yankG: 3.1));
+        var put = await _client.PutAsJsonAsync(Url, Calibration(grip: "vertical", hookUpG: 0.9));
         var get = await _client.GetFromJsonAsync<JsonElement>(Url);
 
         Assert.Equal(HttpStatusCode.OK, put.StatusCode);
         Assert.Equal("vertical", get.GetProperty("grip").GetString());
-        Assert.Equal(0.9, get.GetProperty("hookG").GetDouble(), 3);
+        Assert.Equal(0.9, get.GetProperty("hookUpG").GetDouble(), 3);
 
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ByteBaitDbContext>();
@@ -128,16 +136,6 @@ public sealed class CalibrationEndpointTests : IClassFixture<ApiFactory>, IAsync
         var response = await other.Client.GetAsync(Url);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-    }
-
-    [PostgresFact]
-    public async Task A_yank_limit_at_or_below_the_hook_limit_returns_400()
-    {
-        var response = await _client.PutAsJsonAsync(Url, Calibration(hookG: 2.0, yankG: 2.0));
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.True(body.GetProperty("errors").TryGetProperty("yankG", out _));
     }
 
     [PostgresFact]
@@ -157,10 +155,10 @@ public sealed class CalibrationEndpointTests : IClassFixture<ApiFactory>, IAsync
     [PostgresTheory]
     [InlineData("grip", "sideways")]
     [InlineData("rightZ", 2)]
-    [InlineData("sideUpG", 17)]
-    [InlineData("hookG", 0)]
-    [InlineData("rightG", -1)]
-    [InlineData("leftG", 20)]
+    [InlineData("hookUpG", 17)]
+    [InlineData("yankFwdG", -20)]
+    [InlineData("rightSideG", -0.5)]
+    [InlineData("leftSideG", 0.5)]
     [InlineData("restX", 3)]
     public async Task Invalid_values_return_400_on_the_field(string field, object value)
     {

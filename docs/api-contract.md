@@ -229,13 +229,14 @@ Begge kræver login, og `PUT` kræver antiforgery-token som de andre kald, der �
   "rightX": 0.6,
   "rightY": -0.8,
   "rightZ": 0.0,
-  "hookG": 1.2,
-  "yankG": 2.5,
-  "rightG": 0.8,
-  "leftG": 0.7,
-  "sideUpG": 0.3
+  "hookUpG": 1.56, "hookSideG": 0.19, "hookFwdG": -0.79,
+  "yankUpG": 0.49, "yankSideG": -0.5, "yankFwdG": -2.9,
+  "rightUpG": 0.45, "rightSideG": 2.71, "rightFwdG": -0.5,
+  "leftUpG": 0.14, "leftSideG": -4.36, "leftFwdG": -0.76
 }
 ```
+
+Eksemplet er Bjarkes kalibrering fra 30/11 med Oplà'en holdt lodret. Hans yank er et træk tilbage, så det ses i `yankFwdG`.
 
 Svaret har også `calibratedAt` (UTC). Hvordan værdierne måles og bruges, står i [protocol.md afsnit 11](protocol.md#11-kalibrering-fra-spillet-s317-117).
 
@@ -244,12 +245,11 @@ Svaret har også `calibratedAt` (UTC). Hvordan værdierne måles og bruges, stå
 | `grip` | `horizontal` (vandret) eller `vertical` (lodret) |
 | `restX`, `restY`, `restZ` | Hvilepositionen i g, hver mellem -2 og 2 |
 | `rightX`, `rightY`, `rightZ` | Retningen spilleren kalder "højre", i sensorens akser. En retning med længden 1 (hver mellem -1 og 1) |
-| `hookG`, `yankG` | Spillerens typiske ryk og yank opad i g, mellem 0,01 og 16 |
-| `rightG`, `leftG` | Hvor langt spillerens træk til hver side typisk går til siden, i g, mellem 0,01 og 16 |
-| `sideUpG` | Hvor meget et træk til siden også går op, i g, mellem -16 og 16 |
-| `yankG` | Skal være større end `hookG`, ellers ville hvert ryk også tælle som et yank |
+| `hook…`, `yank…`, `right…`, `left…` | Spillerens typiske ryk op, yank, træk til højre og træk til venstre. For hver: `UpG` (op), `SideG` (+ højre, − venstre) og `FwdG` (frem eller tilbage), i g mellem -16 og 16 |
+| `rightSideG` | Større end 0: et træk til højre går til højre |
+| `leftSideG` | Mindre end 0: et træk til venstre går til venstre |
 
-Ugyldige værdier giver `400` med fejl på feltet (`errors.yankG` osv.).
+Ugyldige værdier giver `400` med fejl på feltet (`errors.rightSideG` osv.).
 
 ### Baner, niveauer og vejr (S2.9, S3.2, S3.4)
 
