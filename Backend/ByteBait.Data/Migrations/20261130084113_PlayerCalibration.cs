@@ -20,10 +20,14 @@ namespace ByteBait.Data.Migrations
                     rest_x = table.Column<double>(type: "double precision", nullable: false),
                     rest_y = table.Column<double>(type: "double precision", nullable: false),
                     rest_z = table.Column<double>(type: "double precision", nullable: false),
+                    right_x = table.Column<double>(type: "double precision", nullable: false),
+                    right_y = table.Column<double>(type: "double precision", nullable: false),
+                    right_z = table.Column<double>(type: "double precision", nullable: false),
                     hook_g = table.Column<double>(type: "double precision", nullable: false),
                     yank_g = table.Column<double>(type: "double precision", nullable: false),
                     right_g = table.Column<double>(type: "double precision", nullable: false),
                     left_g = table.Column<double>(type: "double precision", nullable: false),
+                    side_up_g = table.Column<double>(type: "double precision", nullable: false),
                     calibrated_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: false, defaultValueSql: "now()")
                 },
                 constraints: table =>

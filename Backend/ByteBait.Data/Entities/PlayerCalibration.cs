@@ -18,14 +18,27 @@ public class PlayerCalibration
 
     public double RestZ { get; set; }
 
-    // The player's limits in g. A yank is a harder pull up than a hook, so YankG is larger than HookG.
+    // The direction the player calls "right", as a unit vector in the Oplà sensor's axes. It depends on the grip,
+    // so a fixed sensor axis can't be used. "Left" is the opposite direction.
+    public double RightX { get; set; }
+
+    public double RightY { get; set; }
+
+    public double RightZ { get; set; }
+
+    // The player's typical motions in g, the average of the calibration tries. The Oplà picks the motion that a new
+    // movement is closest to. A yank is a harder pull up than a hook, so YankG is larger than HookG.
     public double HookG { get; set; }
 
     public double YankG { get; set; }
 
+    // How far a pull to each side goes sideways
     public double RightG { get; set; }
 
     public double LeftG { get; set; }
+
+    // How far a pull to the side also goes up. Some players lift while they pull, so it isn't always 0.
+    public double SideUpG { get; set; }
 
     // UTC, set every time the player calibrates
     public DateTime CalibratedAt { get; set; }

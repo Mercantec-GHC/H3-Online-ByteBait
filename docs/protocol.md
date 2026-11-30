@@ -22,6 +22,10 @@ Hardware: Arduino MKR WiFi 1010 + MKR IoT Carrier Rev2.
 | `HOLD:1` / `HOLD:0` | Holdt helt stille / bevæger sig igen (give line) | – |
 | `YANK` | Hurtigt træk opad, når LED'erne er blå | – |
 | `PONG:<n>` | Svar på `PING:<n>` | n = tæller |
+| `CALREST:<x>,<y>,<z>` | Hvilepositionen, svar på `CAL:REST` (S3.17) | milli-g, heltal |
+| `CALMOVE:<op>,<hx>,<hy>,<hz>` | Én målt bevægelse, svar på `CAL:MOVE` (S3.17) | milli-g, heltal, se afsnit 11 |
+| `CALFAIL:<trin>` | Ingen måling inden for 10 sek. (S3.17) | `REST` eller `MOVE` |
+| `CFG:OK` | Spillerens kalibrering er taget i brug, svar på `MOVES` (S3.17) | – |
 
 `HOLD` sendes kun ved skift (1 = stille, 0 = bevægelse), ikke løbende.
 Gentagne beskeder af samme type må ikke sendes oftere end hvert 100. ms.
@@ -33,6 +37,10 @@ Gentagne beskeder af samme type må ikke sendes oftere end hvert 100. ms.
 | `LED:<farve>` | Alle 5 LED'er i samme farve | `RED`, `YELLOW`, `GREEN`, `BLUE`, `OFF` |
 | `BUZZ:LOST` | Fisk mistet ("EEEEEEEUUHH") | – |
 | `PING:<n>` | Tjek forbindelse og mål forsinkelse | n = tæller |
+| `CAL:<trin>` | Kalibrering: mål hvile eller næste bevægelse, eller afslut (S3.17) | `REST`, `MOVE`, `END` |
+| `REST:<x>,<y>,<z>` | Spillerens hvileposition (S3.17) | milli-g |
+| `RIGHT:<x>,<y>,<z>` | Spillerens retning for "højre" (S3.17) | enhedsvektor × 1000 |
+| `MOVES:<ryk>,<yank>,<højre>,<venstre>,<sideop>` | Spillerens typiske bevægelser. Tager `REST` og `RIGHT` i brug (S3.17) | milli-g |
 
 Brug af `LED`:
 - Timingmåleren sender zonens farve (`RED`/`YELLOW`/`GREEN`) ved zoneskift. Ved et bedømt kast erstatter `LED:OFF` ventende zonefarver. Lysene forbliver slukket under gemning, nap og bid, og næste kastemåling begynder med rød.
@@ -122,3 +130,34 @@ Kalibreringen ændrer ingen beskeder. Den påvirker kun, hvornår og hvor let Op
 - **Lysene:** mens Oplà'en selv bruger LED'erne (gul kalibrering, grønt/rødt resultat, lilla niveauvisning), gemmes spillets farver og vises først bagefter.
 - **Berøringsknapper:** pad 1 = mindre følsom, pad 2 = mere følsom, pad 3 = kalibrér igen. Pad 0 er reserveret til at tvinge WiFi (#38). Knapperne ignoreres i kamp-tilstand.
 - Ny kalibrering via pad 3 blokerer ikke: `PING` besvares, mens LED'erne er gule, og giver den op, bruges standardhvilepositionen.
+
+## 11. Kalibrering fra spillet (S3.17, #117)
+
+<!-- BESLUTNING | af: @Bmantaz | berører: S3.17 (#117), S2.5 (#21) | ejer af beslutningen: @Bmantaz -->
+> [!NOTE]
+> **BESLUTNING fra Bjarke (@Bmantaz) i S3.17 (#117):** Kalibreringen bor i spillet og gemmes på den spiller, der er logget ind (`/api/account/calibration`, se `api-contract.md`). Oplà'en måler kun og bruger det, spillet sender.
+
+**Hvorfor:** Folk holder Oplà'en forskelligt. Med faste grænser og en fast sensorakse for "til siden" (`MOTION_LAT_AXIS`) virkede sidetræk ikke for alle, og "træk og løft" kunne blive til `HOOK`.
+
+**Forløbet første gang** (kalibreringsskærmen under USB-kontrollen på `/game`):
+1. Spilleren vælger greb: vandret eller lodret.
+2. `CAL:REST`: Oplà'en venter, til den er stille i 1 sek., og svarer `CALREST:<x>,<y>,<z>`. Hvilepositionen bliver "op".
+3. `CAL:MOVE` tre gange for hver bevægelse: ryk op, yank, træk til højre, træk til venstre. Oplà'en venter, til forrige forsøg er stoppet (0,2 sek. i ro), måler den næste bevægelse i 150 ms (samme vindue som i kampen) og svarer `CALMOVE:<op>,<hx>,<hy>,<hz>`:
+   - `op` er den største acceleration opad.
+   - `hx, hy, hz` er det **første** skub til siden, med opad-delen trukket fra. Et træk til højre accelererer først til højre og bremser derefter til venstre. Retningen er starten af trækket, ikke opbremsningen.
+4. `CAL:END`: Oplà'en leder efter kast igen. Kast og bevægelser er slået fra fra første `CAL:` til `CAL:END`, så et yank under kalibreringen ikke bliver et `THROW`. Siger spillet intet i 60 sek., slutter kalibreringen af sig selv.
+
+**Spillet regner ud** (`CalibrationMath` i Blazor-klienten):
+- "Højre" er gennemsnittet af retningerne for højretræk og de modsatte retninger for venstretræk. Et træk, der peger den forkerte vej, giver en fejl, og spilleren tager kalibreringen om.
+- Typisk ryk og yank er gennemsnittet af `op`. Hvert yank skal være mindst 1,15 gange det hårdeste ryk.
+- Typisk sidetræk er, hvor langt trækkene gik langs "højre". `sideop` er, hvor meget de også gik op.
+
+**Ved hver forbindelse** henter spillet kalibreringen og sender `REST`, `RIGHT` og `MOVES`. Oplà'en svarer `CFG:OK` og bruger derefter spillerens kalibrering, til den genstarter:
+- En bevægelse starter ved halvdelen af spillerens blødeste bevægelse.
+- Oplà'en sender den af spillerens bevægelser, som den nye ligner mest: afstanden fra (`op`, skub langs "højre") til ryk (ryk, 0), yank (yank, 0), højre (sideop, højre) og venstre (sideop, −venstre). Er bevægelsen svagere end halvdelen af både ryk og sidetræk, sendes intet.
+- "Højre" følger med, hvis stangen holdes i en ny vinkel, fordi opad-delen trækkes fra.
+- `HOLD` og kastet bruger stadig grænserne i `config.h`.
+
+Uden kalibrering fra spillet virker Oplà'en som før (afsnit 9 og 10).
+
+**Linjelængde:** Alle værdier er heltal i milli-g og højst 9999, så den længste linje (`MOVES:9999,9999,9999,9999,-9999`) holder sig under 32 tegn.

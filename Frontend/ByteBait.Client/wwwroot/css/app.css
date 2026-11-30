@@ -216,3 +216,13 @@ code {
         text-align: left;
         vertical-align: top;
     }
+
+/* Oplà calibration under the USB controls (S3.17) */
+.calibration {
+    margin-top: 1rem;
+}
+
+.calibration-steps li.done {
+    text-decoration: line-through;
+    opacity: 0.7;
+}

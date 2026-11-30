@@ -92,10 +92,14 @@ erDiagram
         double rest_x
         double rest_y
         double rest_z
+        double right_x "retning for højre"
+        double right_y
+        double right_z
         double hook_g
         double yank_g "større end hook_g"
         double right_g
         double left_g
+        double side_up_g
         timestamptz calibrated_at
     }
     casts {
@@ -137,7 +141,7 @@ erDiagram
 | `roles` | Roller. Kun `admin`, almindelige spillere har ingen rolle |
 | `player_roles` | Hvilke spillere der har en rolle |
 | `player_equipment` | Hvilket udstyr hver spiller ejer |
-| `player_calibrations` | Spillerens kalibrering af Oplà'en: greb, hvileposition og grænser for ryk, yank, højre og venstre (S3.17) |
+| `player_calibrations` | Spillerens kalibrering af Oplà'en: greb, hvileposition og retning for højre og typiske ryk, yank og sidetræk (S3.17) |
 | `casts` | Hvert kast. Fra sprint 2 også spilleren, niveauet og den fisk, serveren har valgt |
 | `catches` | Hvordan fighten endte, og om fisken er solgt eller i akvariet |
 

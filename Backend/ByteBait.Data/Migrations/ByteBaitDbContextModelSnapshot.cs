@@ -913,6 +913,22 @@ namespace ByteBait.Data.Migrations
                         .HasColumnType("double precision")
                         .HasColumnName("right_g");
 
+                    b.Property<double>("RightX")
+                        .HasColumnType("double precision")
+                        .HasColumnName("right_x");
+
+                    b.Property<double>("RightY")
+                        .HasColumnType("double precision")
+                        .HasColumnName("right_y");
+
+                    b.Property<double>("RightZ")
+                        .HasColumnType("double precision")
+                        .HasColumnName("right_z");
+
+                    b.Property<double>("SideUpG")
+                        .HasColumnType("double precision")
+                        .HasColumnName("side_up_g");
+
                     b.Property<double>("YankG")
                         .HasColumnType("double precision")
                         .HasColumnName("yank_g");

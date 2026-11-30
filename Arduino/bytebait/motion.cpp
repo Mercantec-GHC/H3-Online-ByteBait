@@ -34,6 +34,50 @@ static bool stillTiming = false;
 static unsigned long stillSince = 0;
 static unsigned long lastHoldSent = 0;
 
+// ---------- First sideways push ----------
+// A pull to the right first accelerates to the right and then brakes to the left. The direction of the pull is
+// the first push, not the largest one: a soft pull can brake harder than it started.
+static float lobeX = 0, lobeY = 0, lobeZ = 0;   // sideways acceleration (g) at the top of the first push
+static float lobeMax = 0;
+static bool  lobeDone = false;
+
+static void lobeReset() {
+  lobeX = lobeY = lobeZ = 0;
+  lobeMax = 0;
+  lobeDone = false;
+}
+
+static void lobeTrack(float hx, float hy, float hz) {
+  if (lobeDone) return;
+  float m = sqrt(hx * hx + hy * hy + hz * hz);
+  if (m > lobeMax) {
+    lobeMax = m;
+    lobeX = hx; lobeY = hy; lobeZ = hz;
+  } else if (lobeMax >= LOBE_MIN_G && m < 0.5f * lobeMax) {
+    lobeDone = true;                               // the first push is over, the brake doesn't count
+  }
+}
+
+// ---------- Player calibration from the game (S3.17) ----------
+enum CalStep { CAL_NONE, CAL_REST_WAIT, CAL_MOVE_QUIET, CAL_MOVE_WAIT, CAL_MOVE_MEASURING };
+static bool    calMode = false;
+static CalStep calStep = CAL_NONE;
+static unsigned long calStepStart = 0;           // when the game asked (for the timeout)
+static unsigned long calSince = 0;               // when the Oplà became still/quiet, or the movement started (0 = not yet)
+static unsigned long calLastCommand = 0;
+static float calSx = 0, calSy = 0, calSz = 0;    // sum of the samples while still (rest position)
+static long  calN = 0;
+
+// The player's calibration, sent by the game after CAL:END or when the Oplà is connected
+static bool  playerConfigured = false;
+static bool  pendingRest = false, pendingRight = false;
+static float pendRx = 0, pendRy = 0, pendRz = 1;     // REST, waits for MOVES
+static float pendDx = 1, pendDy = 0, pendDz = 0;     // RIGHT, waits for MOVES
+static float rightX = 1, rightY = 0, rightZ = 0;     // the player's "right" (unit vector, sensor axes)
+static float pHook = 0, pYank = 0, pRight = 0, pLeft = 0, pSideUp = 0;   // the player's typical motions (g)
+
+static float curUx = 0, curUy = 0, curUz = 1;    // the latest "up" direction, used when a motion is classified
+
 static void resetMotionState() {
   mState = M_IDLE;
   holding = false;
@@ -67,8 +111,150 @@ bool motionFightActive() {
   return fight;
 }
 
+// ---------- Calibration commands from the game ----------
+static void calStart(CalStep step) {
+  if (fight) motionStopFight();                  // a calibration never happens during a fight
+  calMode = true;
+  calStep = step;
+  calStepStart = millis();
+  calLastCommand = calStepStart;
+  calSince = 0;
+  calSx = calSy = calSz = 0;
+  calN = 0;
+}
+
+void motionCalRest() { calStart(CAL_REST_WAIT); }
+void motionCalMove() { calStart(CAL_MOVE_QUIET); }
+
+void motionCalEnd() {
+  calMode = false;
+  calStep = CAL_NONE;
+}
+
+bool motionCalActive() {
+  return calMode;
+}
+
+bool motionSetPlayerRest(const int restMg[3]) {
+  for (int i = 0; i < 3; i++) if (abs(restMg[i]) > 2000) return false;
+  pendRx = restMg[0] / 1000.0f; pendRy = restMg[1] / 1000.0f; pendRz = restMg[2] / 1000.0f;
+  float len = sqrt(pendRx * pendRx + pendRy * pendRy + pendRz * pendRz);
+  if (len < 0.5f || len > 1.5f) return false;    // gravity is 1 g, so this can't be a rest position
+  pendingRest = true;
+  return true;
+}
+
+bool motionSetPlayerRight(const int rightMilli[3]) {
+  float x = rightMilli[0] / 1000.0f, y = rightMilli[1] / 1000.0f, z = rightMilli[2] / 1000.0f;
+  float len = sqrt(x * x + y * y + z * z);
+  if (len < 0.9f || len > 1.1f) return false;    // a direction has length 1
+  pendDx = x / len; pendDy = y / len; pendDz = z / len;
+  pendingRight = true;
+  return true;
+}
+
+bool motionSetPlayerMoves(const int movesMg[5]) {
+  if (!pendingRest || !pendingRight) return false;   // REST and RIGHT come first
+  for (int i = 0; i < 4; i++) if (movesMg[i] <= 0) return false;
+  if (movesMg[1] <= movesMg[0]) return false;        // a yank is harder than a hook
+  rightX = pendDx; rightY = pendDy; rightZ = pendDz;
+  pHook = movesMg[0] / 1000.0f;
+  pYank = movesMg[1] / 1000.0f;
+  pRight = movesMg[2] / 1000.0f;
+  pLeft = movesMg[3] / 1000.0f;
+  pSideUp = movesMg[4] / 1000.0f;
+  gx = pendRx; gy = pendRy; gz = pendRz;             // start from the player's own rest position
+  gravityKnown = true;
+  playerConfigured = true;
+  pendingRest = pendingRight = false;
+  return true;
+}
+
+// One measurement for the game while it calibrates. Returns nothing: the answer is sent as CALREST/CALMOVE/CALFAIL.
+static void calUpdate(unsigned long now, float x, float y, float z, float mag, float up,
+                      float hx, float hy, float hz, float linMag) {
+  if (now - calLastCommand >= GAME_CAL_IDLE_MS) { motionCalEnd(); return; }   // the game has gone away
+  if (calStep == CAL_NONE) return;
+
+  if (calStep != CAL_MOVE_MEASURING && now - calStepStart >= GAME_CAL_TIMEOUT_MS) {
+    protocolSendCalFail(calStep == CAL_REST_WAIT ? "REST" : "MOVE");
+    calStep = CAL_NONE;
+    return;
+  }
+
+  switch (calStep) {
+    case CAL_REST_WAIT: {
+      bool still = deltaAvg < STILL_DELTA_G && fabs(mag - 1.0f) < QUIET_G;
+      if (!still) { calSince = 0; calSx = calSy = calSz = 0; calN = 0; break; }
+      if (calSince == 0) calSince = now;
+      calSx += x; calSy += y; calSz += z; calN++;
+      if (now - calSince >= GAME_CAL_REST_MS && calN > 0) {
+        gx = calSx / calN; gy = calSy / calN; gz = calSz / calN;   // "up" for the movements that follow
+        gravityKnown = true;
+        protocolSendCalRest(gx, gy, gz);
+        calStep = CAL_NONE;
+      }
+      break;
+    }
+
+    case CAL_MOVE_QUIET:                         // the last try must have stopped, or its brake would count
+      if (linMag >= QUIET_G) { calSince = 0; break; }
+      if (calSince == 0) calSince = now;
+      if (now - calSince >= GAME_CAL_QUIET_MS) calStep = CAL_MOVE_WAIT;
+      break;
+
+    case CAL_MOVE_WAIT:
+      if (linMag <= GAME_CAL_TRIGGER_G) break;
+      calStep = CAL_MOVE_MEASURING;
+      calSince = now;
+      peakUp = up;
+      lobeReset();
+      lobeTrack(hx, hy, hz);
+      break;
+
+    case CAL_MOVE_MEASURING:                     // the same window and features as a real motion
+      if (up > peakUp) peakUp = up;
+      lobeTrack(hx, hy, hz);
+      if (now - calSince >= MOTION_WINDOW_MS) {
+        protocolSendCalMove(peakUp, lobeX, lobeY, lobeZ);
+        calStep = CAL_NONE;
+      }
+      break;
+
+    default:
+      break;
+  }
+}
+
+// With the player's calibration: pick the player's own motion that this movement is closest to.
+// "Pull to the side and lift" is then a pull to the side if that is how the player calibrated it.
+static void classifyPlayer() {
+  // The player's "right" with the part along "up" removed, so a rod held at a new angle still works
+  float along = rightX * curUx + rightY * curUy + rightZ * curUz;
+  float sx = rightX - along * curUx, sy = rightY - along * curUy, sz = rightZ - along * curUz;
+  float sl = sqrt(sx * sx + sy * sy + sz * sz);
+  if (sl >= 0.3f) { sx /= sl; sy /= sl; sz /= sl; }
+  else { sx = rightX; sy = rightY; sz = rightZ; }   // "right" almost along "up": use it as it is
+  float lat = lobeX * sx + lobeY * sy + lobeZ * sz; // + = right, - = left (the first push decides)
+
+  // Too weak to be any of the player's motions
+  if (peakUp < 0.5f * pHook && fabs(lat) < 0.5f * min(pRight, pLeft)) return;
+
+  float dHook  = sq(peakUp - pHook)   + sq(lat);
+  float dYank  = sq(peakUp - pYank)   + sq(lat);
+  float dRight = sq(peakUp - pSideUp) + sq(lat - pRight);
+  float dLeft  = sq(peakUp - pSideUp) + sq(lat + pLeft);
+
+  float best = min(min(dHook, dYank), min(dRight, dLeft));
+  if      (best == dRight) protocolSendTilt('R');
+  else if (best == dLeft)  protocolSendTilt('L');
+  else if (best == dYank)  protocolSendYank();
+  else                     protocolSendHook();
+}
+
 // One decision per motion: sideways pull, yank or hook (in that order of priority).
 static void classify(float k) {   // k = 1 / sensitivity: scales every limit
+  if (playerConfigured) { classifyPlayer(); return; }
   float dirPeak = (latSign > 0) ? peakLatPos : peakLatNeg;
   if (latSign != 0 && dirPeak >= TILT_G * k && dirPeak >= peakUp * TILT_RATIO) {
     // The sensor axis is positive = "right" when MOTION_LAT_SIGN = +1.
@@ -123,6 +309,10 @@ void motionUpdate() {
   float lx = x - gx, ly = y - gy, lz = z - gz;
   float up = lx * ux + ly * uy + lz * uz;
   float linMag = sqrt(lx * lx + ly * ly + lz * lz);
+  curUx = ux; curUy = uy; curUz = uz;
+
+  // --- Sideways in any direction: the linear acceleration with the "up" part removed (S3.17)
+  float hx = lx - up * ux, hy = ly - up * uy, hz = lz - up * uz;
 
   // --- Sideways: the chosen sensor axis with the "up" part removed (so a tilted rod still works).
   float lin[3] = { lx, ly, lz };
@@ -139,6 +329,12 @@ void motionUpdate() {
   prevKnown = true;
   deltaAvg += 0.2f * (delta - deltaAvg);
 
+  // --- While the game calibrates, the Oplà only measures for it: no motions, no HOLD
+  if (calMode) {
+    calUpdate(now, x, y, z, mag, up, hx, hy, hz, linMag);
+    return;
+  }
+
   if (MOTION_PLOT_MODE) {              // for Serial Plotter: tune HOOK_G, YANK_G, TILT_G, STILL/MOVE
     Serial.print("up:");      Serial.print(up);
     Serial.print(",lat:");    Serial.print(lat);
@@ -154,6 +350,9 @@ void motionUpdate() {
   if (PLOT_MODE || !fight) return;     // PLOT_MODE (throw) sends no messages; motions only during the fight
 
   // =====================  Hook / tilt / yank  =====================
+  // With the player's calibration, half of the player's softest motion starts a measurement
+  const float trigger = playerConfigured ? 0.5f * min(pHook, min(pRight, pLeft)) : MOTION_TRIGGER_G * k;
+
   switch (mState) {
     case M_SETTLING: {
       // Close to 1 g and hardly changing. Not linMag: "up" is still from before the throw.
@@ -170,10 +369,11 @@ void motionUpdate() {
     }
 
     case M_IDLE:
-      if (linMag > MOTION_TRIGGER_G * k) {
+      if (linMag > trigger) {
         mState = M_MEASURING;
         mStart = now;
         peakUp = 0; peakLatPos = 0; peakLatNeg = 0; latSign = 0;
+        lobeReset();
       } else {
         break;
       }
@@ -181,6 +381,7 @@ void motionUpdate() {
 
     case M_MEASURING:
       if (up > peakUp) peakUp = up;
+      lobeTrack(hx, hy, hz);
       if (lat > peakLatPos) peakLatPos = lat;
       if (-lat > peakLatNeg) peakLatNeg = -lat;
       if (latSign == 0 && fabs(lat) >= TILT_G * k) latSign = (lat > 0) ? 1 : -1;   // same limit as in classify()

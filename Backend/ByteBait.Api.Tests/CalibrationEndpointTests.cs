@@ -52,10 +52,14 @@ public sealed class CalibrationEndpointTests : IClassFixture<ApiFactory>, IAsync
         restX = 0.02,
         restY = -0.01,
         restZ = 0.99,
+        rightX = 0.6,
+        rightY = -0.8,
+        rightZ = 0.0,
         hookG,
         yankG,
         rightG = 0.8,
         leftG = 0.7,
+        sideUpG = 0.3,
     };
 
     [PostgresFact]
@@ -93,6 +97,9 @@ public sealed class CalibrationEndpointTests : IClassFixture<ApiFactory>, IAsync
         Assert.Equal(2.5, get.GetProperty("yankG").GetDouble(), 3);
         Assert.Equal(0.8, get.GetProperty("rightG").GetDouble(), 3);
         Assert.Equal(0.7, get.GetProperty("leftG").GetDouble(), 3);
+        Assert.Equal(0.3, get.GetProperty("sideUpG").GetDouble(), 3);
+        Assert.Equal(0.6, get.GetProperty("rightX").GetDouble(), 3);
+        Assert.Equal(-0.8, get.GetProperty("rightY").GetDouble(), 3);
         Assert.True(get.TryGetProperty("calibratedAt", out _));
     }
 
@@ -133,8 +140,24 @@ public sealed class CalibrationEndpointTests : IClassFixture<ApiFactory>, IAsync
         Assert.True(body.GetProperty("errors").TryGetProperty("yankG", out _));
     }
 
+    [PostgresFact]
+    public async Task A_right_direction_that_is_not_length_1_returns_400()
+    {
+        var body = JsonSerializer.SerializeToNode(Calibration())!.AsObject();
+        body["rightX"] = 0.1;
+        body["rightY"] = 0.1;
+
+        var response = await _client.PutAsJsonAsync(Url, body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(problem.GetProperty("errors").TryGetProperty("rightX", out _));
+    }
+
     [PostgresTheory]
     [InlineData("grip", "sideways")]
+    [InlineData("rightZ", 2)]
+    [InlineData("sideUpG", 17)]
     [InlineData("hookG", 0)]
     [InlineData("rightG", -1)]
     [InlineData("leftG", 20)]

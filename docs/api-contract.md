@@ -226,20 +226,27 @@ Begge kræver login, og `PUT` kræver antiforgery-token som de andre kald, der �
   "restX": 0.02,
   "restY": -0.01,
   "restZ": 0.99,
+  "rightX": 0.6,
+  "rightY": -0.8,
+  "rightZ": 0.0,
   "hookG": 1.2,
   "yankG": 2.5,
   "rightG": 0.8,
-  "leftG": 0.7
+  "leftG": 0.7,
+  "sideUpG": 0.3
 }
 ```
 
-Svaret har også `calibratedAt` (UTC).
+Svaret har også `calibratedAt` (UTC). Hvordan værdierne måles og bruges, står i [protocol.md afsnit 11](protocol.md#11-kalibrering-fra-spillet-s317-117).
 
 | Felt | Regel |
 |---|---|
 | `grip` | `horizontal` (vandret) eller `vertical` (lodret) |
 | `restX`, `restY`, `restZ` | Hvilepositionen i g, hver mellem -2 og 2 |
-| `hookG`, `yankG`, `rightG`, `leftG` | Spillerens grænser i g, mellem 0,01 og 16 |
+| `rightX`, `rightY`, `rightZ` | Retningen spilleren kalder "højre", i sensorens akser. En retning med længden 1 (hver mellem -1 og 1) |
+| `hookG`, `yankG` | Spillerens typiske ryk og yank opad i g, mellem 0,01 og 16 |
+| `rightG`, `leftG` | Hvor langt spillerens træk til hver side typisk går til siden, i g, mellem 0,01 og 16 |
+| `sideUpG` | Hvor meget et træk til siden også går op, i g, mellem -16 og 16 |
 | `yankG` | Skal være større end `hookG`, ellers ville hvert ryk også tælle som et yank |
 
 Ugyldige værdier giver `400` med fejl på feltet (`errors.yankG` osv.).

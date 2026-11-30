@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace ByteBait.Data.Migrations
 {
     [DbContext(typeof(ByteBaitDbContext))]
-    [Migration("20261130083234_PlayerCalibration")]
+    [Migration("20261130084113_PlayerCalibration")]
     partial class PlayerCalibration
     {
         /// <inheritdoc />
@@ -915,6 +915,22 @@ namespace ByteBait.Data.Migrations
                     b.Property<double>("RightG")
                         .HasColumnType("double precision")
                         .HasColumnName("right_g");
+
+                    b.Property<double>("RightX")
+                        .HasColumnType("double precision")
+                        .HasColumnName("right_x");
+
+                    b.Property<double>("RightY")
+                        .HasColumnType("double precision")
+                        .HasColumnName("right_y");
+
+                    b.Property<double>("RightZ")
+                        .HasColumnType("double precision")
+                        .HasColumnName("right_z");
+
+                    b.Property<double>("SideUpG")
+                        .HasColumnType("double precision")
+                        .HasColumnName("side_up_g");
 
                     b.Property<double>("YankG")
                         .HasColumnType("double precision")

@@ -26,6 +26,12 @@
         {
             <p>Measuring USB latency…</p>
         }
+
+        @* A new component per connection: the Oplà forgets the calibration when it restarts (S3.17) *@
+        @if (controller is not null)
+        {
+            <OplaCalibration @key="connectionCount" Controller="controller" />
+        }
     }
     <div aria-live="polite" aria-atomic="true">
         <p>Last throw strength: @(lastThrow?.Strength.ToString() ?? "—")</p>
@@ -59,6 +65,7 @@
     private UsbThrowResult? lastThrow;
     private string? saveMessage;
     private int throwCount;
+    private int connectionCount;
     private (double RoundTripMs, double OneWayMs)? latency;
 
     private static string FormatMs(double value) => value.ToString("F1", CultureInfo.InvariantCulture) + " ms";
@@ -144,6 +151,7 @@
         latency = null;
         if (status == "connected")
         {
+            connectionCount++;
             lastThrow = null;
             saveMessage = null;
             throwCount = 0;
