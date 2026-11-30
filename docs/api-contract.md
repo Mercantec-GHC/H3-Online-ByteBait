@@ -204,6 +204,53 @@ Sådan bruger spillet og Blazor det:
 
 For hvert bedømt kast henter `/game` et frisk token og sender det med kastets POST. Det gælder både øvekast og niveaukast. Den [lokale browsertest](../Frontend/README.md#cast-saving-tests-in-chrome) bruger HTTPS og en spiller oprettet via API'et i samme browserkontekst.
 
+### Kalibrering af Oplà'en (S3.17 – API lavet)
+
+<!-- BESLUTNING | af: @Bmantaz | berører: S3.17 (#117), S2.5 (#21) | ejer af beslutningen: @Bmantaz -->
+> [!NOTE]
+> **BESLUTNING fra Bjarke (@Bmantaz) i S3.17 (#117).** Påvirker alle fire i #117 og fighten i S2.5 (#21, Andreas @Zikka1987).
+> Kalibreringen bor i spillet og gemmes på den spiller, der er logget ind. Oplà'en måler og sender målingerne, spillet regner spillerens grænser ud, gemmer dem her og sender dem til Oplà'en, når den forbindes.
+
+| Metode | Sti | Beskrivelse |
+|---|---|---|
+| `GET` | `/api/account/calibration` | Spillerens kalibrering. `404` (`Not calibrated`), hvis spilleren ikke har kalibreret endnu: så viser spillet kalibreringsskærmen |
+| `PUT` | `/api/account/calibration` | Gem kalibreringen. En ny kalibrering erstatter den gamle. Svar: `200` med den gemte kalibrering |
+
+Begge kræver login, og `PUT` kræver antiforgery-token som de andre kald, der ændrer noget.
+
+**Request (`PUT`) og svar:**
+
+```json
+{
+  "grip": "horizontal",
+  "restX": 0.02,
+  "restY": -0.01,
+  "restZ": 0.99,
+  "rightX": 0.6,
+  "rightY": -0.8,
+  "rightZ": 0.0,
+  "hookUpG": 1.56, "hookSideG": 0.19, "hookFwdG": -0.79,
+  "yankUpG": 0.49, "yankSideG": -0.5, "yankFwdG": -2.9,
+  "rightUpG": 0.45, "rightSideG": 2.71, "rightFwdG": -0.5,
+  "leftUpG": 0.14, "leftSideG": -4.36, "leftFwdG": -0.76
+}
+```
+
+Eksemplet er Bjarkes kalibrering fra 30/11 med Oplà'en holdt lodret. Hans yank er et træk tilbage, så det ses i `yankFwdG`.
+
+Svaret har også `calibratedAt` (UTC). Hvordan værdierne måles og bruges, står i [protocol.md afsnit 11](protocol.md#11-kalibrering-fra-spillet-s317-117).
+
+| Felt | Regel |
+|---|---|
+| `grip` | `horizontal` (vandret) eller `vertical` (lodret) |
+| `restX`, `restY`, `restZ` | Hvilepositionen i g, hver mellem -2 og 2 |
+| `rightX`, `rightY`, `rightZ` | Retningen spilleren kalder "højre", i sensorens akser. En retning med længden 1 (hver mellem -1 og 1) |
+| `hook…`, `yank…`, `right…`, `left…` | Spillerens typiske ryk op, yank, træk til højre og træk til venstre. For hver: `UpG` (op), `SideG` (+ højre, − venstre) og `FwdG` (frem eller tilbage), i g mellem -16 og 16 |
+| `rightSideG` | Større end 0: et træk til højre går til højre |
+| `leftSideG` | Mindre end 0: et træk til venstre går til venstre |
+
+Ugyldige værdier giver `400` med fejl på feltet (`errors.rightSideG` osv.).
+
 ### Baner, niveauer og vejr (S2.9, S3.2, S3.4)
 
 | Metode | URL | Beskrivelse |

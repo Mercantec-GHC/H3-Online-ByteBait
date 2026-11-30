@@ -42,6 +42,15 @@ const float YANK_G = 2.0f;
 const float TILT_G     = 0.7f;
 const float TILT_RATIO = 0.8f;
 
+// ---------- Player calibration from the game (S3.17) ----------
+// The game asks for one measurement at a time (CAL:REST, CAL:MOVE) and works out the player's motions itself.
+const unsigned long GAME_CAL_REST_MS    = 1000;   // still this long before the rest position is sent
+const unsigned long GAME_CAL_QUIET_MS   = 200;    // CAL:MOVE waits until the Oplà has been quiet this long (the last try has stopped)
+const unsigned long GAME_CAL_TIMEOUT_MS = 10000;  // CALFAIL after this long without a result
+const unsigned long GAME_CAL_IDLE_MS    = 60000;  // calibration mode ends by itself if the game says nothing for this long
+const float         GAME_CAL_TRIGGER_G  = 0.5f;   // a measured movement starts here, like MOTION_TRIGGER_G: a small move before the pull must not start it
+const float         LOBE_MIN_G          = 0.10f;  // the first sideways push must reach this before it can end
+
 // Hold still: smoothed sample-to-sample change (g). Two limits (hysteresis) so it does not flicker.
 const float STILL_DELTA_G = 0.06f;     // below this the Oplà counts as still
 const float MOVE_DELTA_G  = 0.12f;     // above this it counts as moving again

@@ -25,6 +25,8 @@ public class ByteBaitDbContext(DbContextOptions<ByteBaitDbContext> options)
 
     public DbSet<PlayerEquipment> PlayerEquipment => Set<PlayerEquipment>();
 
+    public DbSet<PlayerCalibration> PlayerCalibrations => Set<PlayerCalibration>();
+
     public DbSet<Cast> Casts => Set<Cast>();
 
     public DbSet<Catch> Catches => Set<Catch>();

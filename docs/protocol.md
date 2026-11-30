@@ -20,8 +20,12 @@ Hardware: Arduino MKR WiFi 1010 + MKR IoT Carrier Rev2.
 | `HOOK` | Ryk opad. Spillet afgør udfaldet ud fra flådets tilstand | – |
 | `TILT:L` / `TILT:R` | Træk til venstre/højre og løft (hale ind) | – |
 | `HOLD:1` / `HOLD:0` | Holdt helt stille / bevæger sig igen (give line) | – |
-| `YANK` | Hurtigt træk opad, når LED'erne er blå | – |
+| `YANK` | Spillerens hårde træk, når LED'erne er blå. Med kalibrering fra spillet: det træk, spilleren selv har vist, fx tilbage som et omvendt kast (afsnit 11) | – |
 | `PONG:<n>` | Svar på `PING:<n>` | n = tæller |
+| `CALREST:<x>,<y>,<z>` | Hvilepositionen, svar på `CAL:REST` (S3.17) | milli-g, heltal |
+| `CALMOVE:<op>,<hx>,<hy>,<hz>` | Én målt bevægelse, svar på `CAL:MOVE` (S3.17) | milli-g, heltal, se afsnit 11 |
+| `CALFAIL:<trin>` | Ingen måling inden for 10 sek. (S3.17) | `REST` eller `MOVE` |
+| `CFG:OK` | Spillerens kalibrering er taget i brug, svar på den sidste af `REST`, `RIGHT` og de fire `MOVE` (S3.17) | – |
 
 `HOLD` sendes kun ved skift (1 = stille, 0 = bevægelse), ikke løbende.
 Gentagne beskeder af samme type må ikke sendes oftere end hvert 100. ms.
@@ -33,6 +37,10 @@ Gentagne beskeder af samme type må ikke sendes oftere end hvert 100. ms.
 | `LED:<farve>` | Alle 5 LED'er i samme farve | `RED`, `YELLOW`, `GREEN`, `BLUE`, `OFF` |
 | `BUZZ:LOST` | Fisk mistet ("EEEEEEEUUHH") | – |
 | `PING:<n>` | Tjek forbindelse og mål forsinkelse | n = tæller |
+| `CAL:<trin>` | Kalibrering: mål hvile eller næste bevægelse, eller afslut (S3.17) | `REST`, `MOVE`, `END` |
+| `REST:<x>,<y>,<z>` | Spillerens hvileposition (S3.17) | milli-g |
+| `RIGHT:<x>,<y>,<z>` | Spillerens retning for "højre" (S3.17) | enhedsvektor × 1000 |
+| `MOVE:<b>,<op>,<side>,<frem>` | Én af spillerens typiske bevægelser (S3.17) | b = `H` (ryk), `Y` (yank), `R` (højre), `L` (venstre). milli-g |
 
 Brug af `LED`:
 - Timingmåleren sender zonens farve (`RED`/`YELLOW`/`GREEN`) ved zoneskift. Ved et bedømt kast erstatter `LED:OFF` ventende zonefarver. Lysene forbliver slukket under gemning, nap og bid, og næste kastemåling begynder med rød.
@@ -122,3 +130,43 @@ Kalibreringen ændrer ingen beskeder. Den påvirker kun, hvornår og hvor let Op
 - **Lysene:** mens Oplà'en selv bruger LED'erne (gul kalibrering, grønt/rødt resultat, lilla niveauvisning), gemmes spillets farver og vises først bagefter.
 - **Berøringsknapper:** pad 1 = mindre følsom, pad 2 = mere følsom, pad 3 = kalibrér igen. Pad 0 er reserveret til at tvinge WiFi (#38). Knapperne ignoreres i kamp-tilstand.
 - Ny kalibrering via pad 3 blokerer ikke: `PING` besvares, mens LED'erne er gule, og giver den op, bruges standardhvilepositionen.
+
+## 11. Kalibrering fra spillet (S3.17, #117)
+
+<!-- BESLUTNING | af: @Bmantaz | berører: S3.17 (#117), S2.5 (#21) | ejer af beslutningen: @Bmantaz -->
+> [!NOTE]
+> **BESLUTNING fra Bjarke (@Bmantaz) i S3.17 (#117):**
+> - Kalibreringen bor i spillet og gemmes på den spiller, der er logget ind (`/api/account/calibration`, se `api-contract.md`). Oplà'en måler kun og bruger det, spillet sender.
+> - **Yank er spillerens eget hårde træk**, fx tilbage mod sig selv som et omvendt kast. Det er ikke længere kun "hurtigt træk opad". Spilleren viser selv, hvordan ryk, yank og træk til hver side ser ud.
+
+**Hvorfor:** Folk holder Oplà'en forskelligt. Med faste grænser og en fast sensorakse for "til siden" (`MOTION_LAT_AXIS`) virkede sidetræk ikke, når Oplà'en blev holdt lodret, og "træk og løft" kunne blive til `HOOK`.
+
+**Tre retninger.** Hver bevægelse beskrives med, hvor langt den går:
+- **op**: langs tyngdekraften fra hvilepositionen
+- **side**: langs spillerens "højre" (+) eller "venstre" (−)
+- **frem**: den tredje retning, frem eller tilbage (op × højre). Et yank tilbage som et omvendt kast ses her.
+
+**Forløbet første gang** (kalibreringsskærmen under USB-kontrollen på `/game`):
+1. Spilleren vælger greb: vandret eller lodret.
+2. `CAL:REST`: Oplà'en venter, til den er stille i 1 sek., og svarer `CALREST:<x>,<y>,<z>`. Hvilepositionen bliver "op".
+3. `CAL:MOVE` tre gange for hver bevægelse: ryk op, yank, træk til højre, træk til venstre. Oplà'en venter, til forrige forsøg er stoppet (0,2 sek. i ro). Den begynder at måle ved 0,5 g, som i kampen, så en lille bevægelse før trækket ikke tæller. Den måler i 150 ms (samme vindue som i kampen) og svarer `CALMOVE:<op>,<hx>,<hy>,<hz>`:
+   - `op` er den største acceleration opad.
+   - `hx, hy, hz` er det **første** skub på tværs af "op", i sensorens akser. Et træk til højre accelererer først til højre og bremser derefter til venstre. Retningen er starten af trækket, ikke opbremsningen.
+4. `CAL:END`: Oplà'en leder efter kast igen. Kast og bevægelser er slået fra fra første `CAL:` til `CAL:END`, så et yank under kalibreringen ikke bliver et `THROW`. Siger spillet intet i 60 sek., slutter kalibreringen af sig selv.
+
+**Spillet regner ud** (`CalibrationMath` i Blazor-klienten):
+- "Højre" er gennemsnittet af retningerne for højretræk og de modsatte retninger for venstretræk. Et træk, der peger den forkerte vej, giver en fejl.
+- Hver bevægelse bliver et punkt (op, side, frem), gennemsnittet af forsøgene.
+- **Hvert forsøg skal ligge tættest på sin egen bevægelse.** Ellers ville Oplà'en blande dem sammen i kampen, og spilleren får fx "A 'Yank' looked like 'Pull right'" og tager kalibreringen om.
+
+**Ved hver forbindelse** henter spillet kalibreringen og sender `REST`, `RIGHT` og `MOVE:H`, `MOVE:Y`, `MOVE:R`, `MOVE:L`. Når den sidste af de seks er kommet, svarer Oplà'en `CFG:OK` og bruger spillerens kalibrering, til den genstarter:
+- En bevægelse starter ved halvdelen af spillerens blødeste bevægelse (mindst 0,15 g).
+- Oplà'en sender den af spillerens fire bevægelser, hvis punkt den nye bevægelse ligger tættest på. Er den svagere end startgrænsen, sendes intet.
+- "Højre" og "frem" følger med, hvis stangen holdes i en ny vinkel, fordi opad-delen trækkes fra.
+- `HOLD` og kastet bruger stadig grænserne i `config.h`.
+
+Uden kalibrering fra spillet virker Oplà'en som før (afsnit 9 og 10).
+
+**Testet 30/11** på Bjarkes Oplà, holdt lodret: kalibreringen blev godkendt, og i kampen gav ryk, højre, venstre, yank (tilbage), højre, venstre præcis `HOOK`, `TILT:R`, `TILT:L`, `YANK`, `TILT:R`, `TILT:L`.
+
+**Linjelængde:** Alle værdier er heltal i milli-g og højst 9999, så den længste linje (`MOVE:H,-9999,-9999,-9999`) holder sig under 32 tegn.
