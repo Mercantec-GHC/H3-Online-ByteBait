@@ -204,6 +204,46 @@ Sådan bruger spillet og Blazor det:
 
 For hvert bedømt kast henter `/game` et frisk token og sender det med kastets POST. Det gælder både øvekast og niveaukast. Den [lokale browsertest](../Frontend/README.md#cast-saving-tests-in-chrome) bruger HTTPS og en spiller oprettet via API'et i samme browserkontekst.
 
+### Kalibrering af Oplà'en (S3.17 – API lavet)
+
+<!-- BESLUTNING | af: @Bmantaz | berører: S3.17 (#117), S2.5 (#21) | ejer af beslutningen: @Bmantaz -->
+> [!NOTE]
+> **BESLUTNING fra Bjarke (@Bmantaz) i S3.17 (#117).** Påvirker alle fire i #117 og fighten i S2.5 (#21, Andreas @Zikka1987).
+> Kalibreringen bor i spillet og gemmes på den spiller, der er logget ind. Oplà'en måler og sender målingerne, spillet regner spillerens grænser ud, gemmer dem her og sender dem til Oplà'en, når den forbindes.
+
+| Metode | Sti | Beskrivelse |
+|---|---|---|
+| `GET` | `/api/account/calibration` | Spillerens kalibrering. `404` (`Not calibrated`), hvis spilleren ikke har kalibreret endnu: så viser spillet kalibreringsskærmen |
+| `PUT` | `/api/account/calibration` | Gem kalibreringen. En ny kalibrering erstatter den gamle. Svar: `200` med den gemte kalibrering |
+
+Begge kræver login, og `PUT` kræver antiforgery-token som de andre kald, der ændrer noget.
+
+**Request (`PUT`) og svar:**
+
+```json
+{
+  "grip": "horizontal",
+  "restX": 0.02,
+  "restY": -0.01,
+  "restZ": 0.99,
+  "hookG": 1.2,
+  "yankG": 2.5,
+  "rightG": 0.8,
+  "leftG": 0.7
+}
+```
+
+Svaret har også `calibratedAt` (UTC).
+
+| Felt | Regel |
+|---|---|
+| `grip` | `horizontal` (vandret) eller `vertical` (lodret) |
+| `restX`, `restY`, `restZ` | Hvilepositionen i g, hver mellem -2 og 2 |
+| `hookG`, `yankG`, `rightG`, `leftG` | Spillerens grænser i g, mellem 0,01 og 16 |
+| `yankG` | Skal være større end `hookG`, ellers ville hvert ryk også tælle som et yank |
+
+Ugyldige værdier giver `400` med fejl på feltet (`errors.yankG` osv.).
+
 ### Baner, niveauer og vejr (S2.9, S3.2, S3.4)
 
 | Metode | URL | Beskrivelse |

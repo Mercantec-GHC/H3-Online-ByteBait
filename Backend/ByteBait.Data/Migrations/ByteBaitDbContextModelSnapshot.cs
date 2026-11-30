@@ -871,6 +871,65 @@ namespace ByteBait.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("ByteBait.Data.Entities.PlayerCalibration", b =>
+                {
+                    b.Property<Guid>("PlayerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("player_id");
+
+                    b.Property<DateTime>("CalibratedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("calibrated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Grip")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("grip");
+
+                    b.Property<double>("HookG")
+                        .HasColumnType("double precision")
+                        .HasColumnName("hook_g");
+
+                    b.Property<double>("LeftG")
+                        .HasColumnType("double precision")
+                        .HasColumnName("left_g");
+
+                    b.Property<double>("RestX")
+                        .HasColumnType("double precision")
+                        .HasColumnName("rest_x");
+
+                    b.Property<double>("RestY")
+                        .HasColumnType("double precision")
+                        .HasColumnName("rest_y");
+
+                    b.Property<double>("RestZ")
+                        .HasColumnType("double precision")
+                        .HasColumnName("rest_z");
+
+                    b.Property<double>("RightG")
+                        .HasColumnType("double precision")
+                        .HasColumnName("right_g");
+
+                    b.Property<double>("YankG")
+                        .HasColumnType("double precision")
+                        .HasColumnName("yank_g");
+
+                    b.HasKey("PlayerId")
+                        .HasName("pk_player_calibrations");
+
+                    b.ToTable("player_calibrations", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_player_calibrations_grip", "grip IN ('horizontal', 'vertical')");
+
+                            t.HasCheckConstraint("ck_player_calibrations_limits_positive", "hook_g > 0 AND yank_g > 0 AND right_g > 0 AND left_g > 0");
+
+                            t.HasCheckConstraint("ck_player_calibrations_yank_above_hook", "yank_g > hook_g");
+                        });
+                });
+
             modelBuilder.Entity("ByteBait.Data.Entities.PlayerEquipment", b =>
                 {
                     b.Property<Guid>("PlayerId")
@@ -1175,6 +1234,18 @@ namespace ByteBait.Data.Migrations
                     b.Navigation("Lane");
                 });
 
+            modelBuilder.Entity("ByteBait.Data.Entities.PlayerCalibration", b =>
+                {
+                    b.HasOne("ByteBait.Data.Entities.Player", "Player")
+                        .WithOne("Calibration")
+                        .HasForeignKey("ByteBait.Data.Entities.PlayerCalibration", "PlayerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_player_calibrations_players_player_id");
+
+                    b.Navigation("Player");
+                });
+
             modelBuilder.Entity("ByteBait.Data.Entities.PlayerEquipment", b =>
                 {
                     b.HasOne("ByteBait.Data.Entities.Equipment", "Equipment")
@@ -1247,6 +1318,8 @@ namespace ByteBait.Data.Migrations
 
             modelBuilder.Entity("ByteBait.Data.Entities.Player", b =>
                 {
+                    b.Navigation("Calibration");
+
                     b.Navigation("Casts");
 
                     b.Navigation("Equipment");

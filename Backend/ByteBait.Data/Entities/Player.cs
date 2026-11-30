@@ -17,4 +17,7 @@ public class Player : IdentityUser<Guid>
     public List<PlayerEquipment> Equipment { get; } = [];
 
     public List<Cast> Casts { get; } = [];
+
+    // Null until the player has calibrated the Oplà the first time (S3.17)
+    public PlayerCalibration? Calibration { get; set; }
 }
