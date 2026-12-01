@@ -16,6 +16,9 @@ public class ZoneMultiplierConfiguration : IEntityTypeConfiguration<ZoneMultipli
 
         builder.HasKey(z => z.Zone);
 
+        // Mapped to the system column xmin, so no column is added to the table
+        builder.Property(z => z.Version).IsRowVersion();
+
         builder.Property(z => z.Zone).HasLowercaseConversion();
 
         // The example values from the product description. Can be changed in the admin panel.

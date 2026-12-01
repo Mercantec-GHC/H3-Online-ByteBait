@@ -156,7 +156,11 @@ erDiagram
 
 **Et kast og en fangst (S2.7, S2.8).** Når spillet sender et kast, vælger serveren fisken og gemmer art, vægt og længde på kastet. Når fighten er slut, gemmes en række i `catches` med `caught` eller `lost`. Der kan kun være én fangst pr. kast.
 
-**Fangstchancer.** Chancen for en sjælden fisk er `base_chance × multiplier`, fx 20 % × 1,5 = 30 % ved et grønt kast. Almindelige fisk har ingen række: deres chance er resten op til 100 %, så chancerne altid giver 100 % tilsammen. Admin-panelet (S3.7) skal sikre, at summen af de sjældne chancer gange den største multiplikator ikke bliver over 100 %, for det kan databasen ikke tjekke på tværs af rækker.
+**Fangstchancer.** Chancen for en sjælden fisk er `base_chance × multiplier`, fx 20 % × 1,5 = 30 % ved et grønt kast. Almindelige fisk har ingen række: deres chance er resten op til 100 %, så chancerne altid giver 100 % tilsammen. API'et afviser chancer, hvor summen af de sjældne chancer gange den største multiplikator bliver over 100 % (`PUT /api/admin/catch-chances`, S3.7), for det kan databasen ikke tjekke på tværs af rækker. Derfor gemmes alle fem rækker samlet.
+
+**Admin-panelets versioner.** `fish_species`, `rarity_chances`, `zone_multipliers`, `equipment` og `levels` bruger PostgreSQL's systemkolonne `xmin` som version, så en admin ikke overskriver en andens ændring. Det er ikke en kolonne i tabellerne, og migrationerne `SpeciesVersion` og `BalanceVersions` ændrer ingen tabeller.
+
+**Startdata og admin-panelet.** Startdataene i `ByteBait.Data/Seed` og fangstchancerne i `GameModel` er udgangspunktet. Når admin-panelet har ændret en værdi, må den ikke også rettes i koden: EF Core ville lave en migration, der overskriver admins ændring på Test og i produktion.
 
 **Dybde.** Et blødt kast lander på lavt vand og et hårdt kast på dybt vand. Spillogikken vælger kun mellem de arter på banen, der har den dybde.
 

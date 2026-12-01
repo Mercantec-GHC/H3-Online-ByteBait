@@ -11,6 +11,7 @@ public class GameModelTests(PostgresDatabase database)
     [PostgresFact]
     public async Task Catch_chances_and_zone_multipliers_are_seeded()
     {
+        await using var chancesLock = await CatchChancesLock.TakeAsync(PostgresDatabase.ConnectionString!);
         await using var db = database.CreateContext();
 
         var chances = await db.RarityChances.ToDictionaryAsync(r => r.Rarity, r => r.BaseChance);
