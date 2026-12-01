@@ -530,18 +530,64 @@ Alle admin-endpoints kræver login og rollen `admin`: `401` uden login og `403` 
 
 En ændring gælder kun nye kast. Fanget fisk beholder deres vægt og længde, og solgte fisk beholder prisen (`sold_for`).
 
-#### Resten af admin (S3.7, S3.8)
+#### Balancering (S3.7 – lavet)
 
-<!-- FORSLAG | af: @Bmantaz | berører: S3.7 (#36), S3.8 (#37) | ejer: @Juuul999 | status: ikke besluttet -->
-> [!WARNING]
-> **FORSLAG fra Bjarke (@Bmantaz) – ikke besluttet.**
-> Berører S3.7 (#36) og S3.8 (#37, Frederik @Juuul999). Hele tabellen nedenfor er et forslag.
+<!-- BESLUTNING | af: @Juuul999 | berører: S3.7 (#36) | bygger på Bjarkes forslag -->
+> [!NOTE]
+> **BESLUTNING fra Frederik (@Juuul999) i S3.7 (#36).** Bygger på Bjarkes forslag. Udstyr og niveauer har også `GET`, så admin-panelet kan vise listerne. Kun prisen på udstyr kan rettes: `power` hører til hub'en og spillogikken.
 
 | Metode | URL | Beskrivelse |
 |--------|-----|-------------|
-| `GET`, `PUT` | `/api/admin/catch-chances` | Fangstchancer og kast-multiplikatorer |
-| `PUT` | `/api/admin/equipment/{id}` | Ret pris på udstyr |
-| `PUT` | `/api/admin/levels/{id}` | Ret antal fisk pr. niveau |
+| `GET`, `PUT` | `/api/admin/catch-chances` | Fangstchancer og kast-multiplikatorer. Gemmes samlet |
+| `GET` | `/api/admin/equipment` | Udstyret med pris, sorteret efter type og navn |
+| `PUT` | `/api/admin/equipment/{id}` | Ret prisen: `{ "price": 250, "version": 1234 }` |
+| `GET` | `/api/admin/levels` | Niveauerne med banens nummer og navn, sorteret efter bane og niveau |
+| `PUT` | `/api/admin/levels/{id}` | Ret antal fisk: `{ "requiredFish": 6, "version": 1234 }` |
+
+`GET` og `PUT /api/admin/catch-chances` har samme body, så panelet kan sende det, det fik, tilbage med de nye tal:
+
+```json
+{
+  "rarities": [
+    { "rarity": "rare", "baseChance": 0.2, "version": 1234 },
+    { "rarity": "legendary", "baseChance": 0.05, "version": 1235 }
+  ],
+  "zones": [
+    { "zone": "red", "multiplier": 0, "version": 1236 },
+    { "zone": "yellow", "multiplier": 1, "version": 1237 },
+    { "zone": "green", "multiplier": 1.5, "version": 1238 }
+  ]
+}
+```
+
+| Felt | Krav |
+|------|------|
+| `rarities` | Præcis én `rare` og én `legendary`. `baseChance` 0–1 (0,2 = 20 %) |
+| `zones` | Præcis én `red`, `yellow` og `green`. `multiplier` 0–10 |
+| Begge | `rare` + `legendary` gange den største `multiplier` må højst være 100 %. Almindelige fisk får resten (se [datamodellen](data-model.md)) |
+| `price` | 0–100000 |
+| `requiredFish` | 1–1000 |
+| `version` | Den `version`, rækken havde, da formularen blev åbnet. Kræves ved alle `PUT` |
+
+**Fejl:**
+- `400` ved ugyldige felter (`errors.<felt>`). Over 100 % står under `errors.rarities`
+- `404` hvis udstyret eller niveauet ikke findes
+- `409` med titlen `Catch chances have changed`, `Equipment has changed` eller `Level has changed`, hvis en anden har gemt, efter formularen blev åbnet. Intet bliver gemt
+
+**Hvornår gælder det:**
+- Chancer og multiplikatorer gælder fra næste kast. Fisken vælges ved kastet
+- En ny pris gælder nye køb i hub'en
+- Antal fisk gælder med det samme, også på niveauer, spilleren er i gang med, fordi fremskridtet tælles ud fra fangsterne
+
+#### Statistik (S3.8)
+
+<!-- FORSLAG | af: @Bmantaz | berører: S3.8 (#37) | ejer: @Juuul999 | status: ikke besluttet -->
+> [!WARNING]
+> **FORSLAG fra Bjarke (@Bmantaz) – ikke besluttet.**
+> Berører S3.8 (#37, Frederik @Juuul999).
+
+| Metode | URL | Beskrivelse |
+|--------|-----|-------------|
 | `GET` | `/api/admin/stats/catches` | Antal fangster pr. art og bane |
 
 ## WiFi-kasteprøve til #4

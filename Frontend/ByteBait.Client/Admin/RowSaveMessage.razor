@@ -1,0 +1,18 @@
+@* What happened when a row on the Balance page was saved: a receipt, or the error *@
+
+<div role="status">
+    @if (Message is not null)
+    {
+        <p>@Message</p>
+    }
+</div>
+@if (Error is not null)
+{
+    <p class="account-error" role="alert">@Error.Message</p>
+}
+
+@code {
+    [Parameter] public string? Message { get; set; }
+
+    [Parameter] public ApiError? Error { get; set; }
+}

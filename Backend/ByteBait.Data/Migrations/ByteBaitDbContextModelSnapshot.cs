@@ -184,6 +184,12 @@ namespace ByteBait.Data.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("type");
 
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id")
                         .HasName("pk_equipment");
 
@@ -207,7 +213,8 @@ namespace ByteBait.Data.Migrations
                             Name = "Carbon Rod",
                             Power = 1,
                             Price = 200,
-                            Type = "rod"
+                            Type = "rod",
+                            Version = 0u
                         },
                         new
                         {
@@ -215,7 +222,8 @@ namespace ByteBait.Data.Migrations
                             Name = "Nightcrawler",
                             Power = 1,
                             Price = 50,
-                            Type = "bait"
+                            Type = "bait",
+                            Version = 0u
                         },
                         new
                         {
@@ -223,7 +231,8 @@ namespace ByteBait.Data.Migrations
                             Name = "Braided Line",
                             Power = 1,
                             Price = 150,
-                            Type = "line"
+                            Type = "line",
+                            Version = 0u
                         });
                 });
 
@@ -752,6 +761,12 @@ namespace ByteBait.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("required_fish");
 
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id")
                         .HasName("pk_levels");
 
@@ -772,56 +787,64 @@ namespace ByteBait.Data.Migrations
                             Id = 1,
                             LaneId = 1,
                             Number = 1,
-                            RequiredFish = 5
+                            RequiredFish = 5,
+                            Version = 0u
                         },
                         new
                         {
                             Id = 2,
                             LaneId = 1,
                             Number = 2,
-                            RequiredFish = 5
+                            RequiredFish = 5,
+                            Version = 0u
                         },
                         new
                         {
                             Id = 3,
                             LaneId = 2,
                             Number = 1,
-                            RequiredFish = 7
+                            RequiredFish = 7,
+                            Version = 0u
                         },
                         new
                         {
                             Id = 4,
                             LaneId = 2,
                             Number = 2,
-                            RequiredFish = 8
+                            RequiredFish = 8,
+                            Version = 0u
                         },
                         new
                         {
                             Id = 5,
                             LaneId = 3,
                             Number = 1,
-                            RequiredFish = 10
+                            RequiredFish = 10,
+                            Version = 0u
                         },
                         new
                         {
                             Id = 6,
                             LaneId = 3,
                             Number = 2,
-                            RequiredFish = 10
+                            RequiredFish = 10,
+                            Version = 0u
                         },
                         new
                         {
                             Id = 7,
                             LaneId = 4,
                             Number = 1,
-                            RequiredFish = 12
+                            RequiredFish = 12,
+                            Version = 0u
                         },
                         new
                         {
                             Id = 8,
                             LaneId = 4,
                             Number = 2,
-                            RequiredFish = 13
+                            RequiredFish = 13,
+                            Version = 0u
                         });
                 });
 
@@ -1038,6 +1061,12 @@ namespace ByteBait.Data.Migrations
                         .HasColumnType("double precision")
                         .HasColumnName("base_chance");
 
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Rarity")
                         .HasName("pk_rarity_chances");
 
@@ -1052,12 +1081,14 @@ namespace ByteBait.Data.Migrations
                         new
                         {
                             Rarity = "rare",
-                            BaseChance = 0.20000000000000001
+                            BaseChance = 0.20000000000000001,
+                            Version = 0u
                         },
                         new
                         {
                             Rarity = "legendary",
-                            BaseChance = 0.050000000000000003
+                            BaseChance = 0.050000000000000003,
+                            Version = 0u
                         });
                 });
 
@@ -1071,6 +1102,12 @@ namespace ByteBait.Data.Migrations
                     b.Property<double>("Multiplier")
                         .HasColumnType("double precision")
                         .HasColumnName("multiplier");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.HasKey("Zone")
                         .HasName("pk_zone_multipliers");
@@ -1086,17 +1123,20 @@ namespace ByteBait.Data.Migrations
                         new
                         {
                             Zone = "red",
-                            Multiplier = 0.0
+                            Multiplier = 0.0,
+                            Version = 0u
                         },
                         new
                         {
                             Zone = "yellow",
-                            Multiplier = 1.0
+                            Multiplier = 1.0,
+                            Version = 0u
                         },
                         new
                         {
                             Zone = "green",
-                            Multiplier = 1.5
+                            Multiplier = 1.5,
+                            Version = 0u
                         });
                 });
 
