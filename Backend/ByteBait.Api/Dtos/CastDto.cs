@@ -1,3 +1,4 @@
+using ByteBait.Api.Weather;
 using ByteBait.Data.Entities;
 
 namespace ByteBait.Api.Dtos;
@@ -6,10 +7,19 @@ namespace ByteBait.Api.Dtos;
 public record FishDto(int SpeciesId, string Name, string Rarity, double WeightKg, double LengthCm);
 
 // Response body for POST /api/casts (see docs/api-contract.md).
-// LevelId and Fish are null for a cast without a level (sprint 1). Fish is also null if the lane has no species yet.
-public record CastDto(int Id, string Zone, double Strength, DateTime CastAt, DateTime CreatedAt, int? LevelId, FishDto? Fish)
+// LevelId, Fish and WeatherEffects are null for a cast without a level (sprint 1). Fish is also null if the lane
+// has no species yet. WeatherEffects are the effects the fish was picked with (S3.4), so the fight uses the same.
+public record CastDto(
+    int Id,
+    string Zone,
+    double Strength,
+    DateTime CastAt,
+    DateTime CreatedAt,
+    int? LevelId,
+    FishDto? Fish,
+    WeatherEffects? WeatherEffects)
 {
-    public static CastDto From(Cast cast) => new(
+    public static CastDto From(Cast cast, WeatherEffects? weatherEffects = null) => new(
         cast.Id,
         cast.Zone.ToString().ToLowerInvariant(),
         cast.Strength,
@@ -18,5 +28,6 @@ public record CastDto(int Id, string Zone, double Strength, DateTime CastAt, Dat
         cast.LevelId,
         cast.FishSpecies is { } species && cast.WeightKg is { } weight && cast.LengthCm is { } length
             ? new FishDto(species.Id, species.Name, species.Rarity.ToString().ToLowerInvariant(), weight, length)
-            : null);
+            : null,
+        weatherEffects);
 }

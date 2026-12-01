@@ -1,7 +1,7 @@
 namespace ByteBait.Api.Weather;
 
 // Response body for GET /api/lanes/{laneId}/weather (see docs/api-contract.md).
-// Raw weather only. The effects on the game (smaller green zone, more bites, ...) come in S3.4.
+// The raw weather and its effects on the game (S3.4), so the game can show the green zone before the cast.
 public record WeatherDto(
     int LaneId,
     string City,
@@ -12,7 +12,8 @@ public record WeatherDto(
     int WeatherCode,
     bool IsDay,
     DateTime ObservedAt,
-    bool Stale)
+    bool Stale,
+    WeatherEffects Effects)
 {
     public static WeatherDto From(LaneWeather result) => new(
         result.Lane.LaneId,
@@ -24,5 +25,6 @@ public record WeatherDto(
         result.Weather.WeatherCode,
         result.Weather.IsDay,
         result.Weather.ObservedAt,
-        result.Stale);
+        result.Stale,
+        WeatherEffects.From(result.Weather));
 }

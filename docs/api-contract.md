@@ -256,7 +256,7 @@ Ugyldige værdier giver `400` med fejl på feltet (`errors.rightSideG` osv.).
 | Metode | URL | Beskrivelse |
 |--------|-----|-------------|
 | `GET` | `/api/lanes` | De fire baner med niveauer, krav (antal fisk), spillerens fremskridt og om banen er låst op |
-| `GET` | `/api/lanes/{laneId}/weather` | Det aktuelle vejr i banens by (cachet pr. by), se nedenfor. Vejrets effekter på spillet kommer i S3.4 |
+| `GET` | `/api/lanes/{laneId}/weather` | Det aktuelle vejr i banens by (cachet pr. by) og vejrets effekter på spillet (S3.4), se nedenfor |
 
 #### Vejr pr. bane (S2.9 – lavet)
 
@@ -288,7 +288,16 @@ Vejret hentes fra Open-Meteo for banens by og caches i 10 minutter pr. by. Kræv
   "weatherCode": 61,
   "isDay": true,
   "observedAt": "2026-11-18T10:15:00Z",
-  "stale": false
+  "stale": false,
+  "effects": {
+    "windy": true,
+    "rain": true,
+    "storm": false,
+    "greenZoneScale": 0.75,
+    "biteWaitScale": 0.5,
+    "biteWindowScale": 1.25,
+    "fightStrength": 1.0
+  }
 }
 ```
 
@@ -302,10 +311,30 @@ Vejret hentes fra Open-Meteo for banens by og caches i 10 minutter pr. by. Kræv
 | `isDay` | boolean | `false`, når det er mørkt i byen (nat i spillet) |
 | `observedAt` | string | Tidspunktet for målingen (ISO 8601, UTC) |
 | `stale` | boolean | `true`, hvis Open-Meteo ikke svarede, og det er det sidst hentede vejr |
+| `effects` | object | Vejrets effekter på spillet (S3.4), se nedenfor |
 
 **Fejl:**
 - `404` hvis banen ikke findes
 - `503` hvis Open-Meteo ikke svarer, og der aldrig er hentet vejr for byen. Spillet kan så bruge klart vejr og prøve igen senere
+
+#### Vejrets effekter (S3.4 – lavet)
+
+Serveren regner effekterne ud fra vejret, så spillet og valget af fisk altid er enige. De kommer i `effects` på vejret og i `weatherEffects` på et kast på et niveau (se [Kast på et niveau](#kast-på-et-niveau)). Er der intet vejr for byen, er det klart vejr: alle tal er `1.0`, og alle flag er `false`.
+
+| Vejr | Hvornår | Effekt | Felt |
+|------|---------|--------|------|
+| Blæst | Vind fra 6 m/s | Den grønne zone i kastemåleren er 75 % af normal | `windy`, `greenZoneScale: 0.75` |
+| Hård blæst | Vind fra 11 m/s | Den grønne zone er 50 % af normal | `greenZoneScale: 0.5` |
+| Regn | Nedbør over 0,1 mm eller WMO-kode 51–67 og 80–82 (støvregn, regn, byger). Sne tæller ikke | Fisken bider hurtigere: ventetiden før biddet og pauserne mellem nappene halveres, og biddet varer 25 % længere | `rain`, `biteWaitScale: 0.5`, `biteWindowScale: 1.25` |
+| Storm | Vind fra 14 m/s eller WMO-kode 95–99 (tordenvejr) | Større fisk og hårdere fights. Fisken trækkes mod artens maks. størrelse (i snit 2/3 af vejen fra min til maks. mod 1/2 i klart vejr), og fisken trækker 50 % hårdere | `storm`, `fightStrength: 1.5` |
+
+- Spillet gør selv den grønne zone mindre (omkring midten), ganger ventetiderne i bid-forløbet med `biteWaitScale` og biddets varighed med `biteWindowScale`, og gør fighten hårdere med `fightStrength`.
+- Den større fisk i storm vælger serveren, når fisken trækkes ved kastet, så spillet ikke kan snyde.
+
+<!-- BESLUTNING | af: @Bmantaz | berører: S2.4 (#20), S2.5 (#21), S3.3 (#32) | ejer af beslutningen: @Bmantaz (S3.4, #33) -->
+> [!NOTE]
+> **BESLUTNING fra Bjarke (@Bmantaz) i S3.4 (#33).** Påvirker S2.4 og S2.5 (krogning og fight) og S3.3 (vis vejr, Andreas @Zikka1987).
+> "Regn giver flere bid" betyder, at fisken bider hurtigere. Et kast giver stadig altid en fisk. Grænserne for blæst, regn og storm står i tabellen ovenfor og i `WeatherEffects` i backend.
 
 <!-- FORSLAG | af: @Bmantaz | berører: S3.2 (#31) | ejer: @Zikka1987, @Bmantaz | status: ikke besluttet -->
 > [!WARNING]
@@ -386,12 +415,22 @@ Endpoints kræver login og antiforgery-token (S2.13). De arbejder altid på den 
     "rarity": "rare",
     "weightKg": 2.41,
     "lengthCm": 50.6
+  },
+  "weatherEffects": {
+    "windy": false,
+    "rain": true,
+    "storm": false,
+    "greenZoneScale": 1.0,
+    "biteWaitScale": 0.5,
+    "biteWindowScale": 1.25,
+    "fightStrength": 1.0
   }
 }
 ```
 
 - `fish` er den fisk, der sidder på krogen. Spillet bruger den til krogning og fight og viser den, når den er fanget.
-- `levelId` og `fish` er `null` for et kast uden niveau. `fish` er også `null`, hvis banen ingen fiskearter har.
+- `weatherEffects` er vejrets effekter i banens by, som fisken blev valgt med (S3.4). Spillet bruger dem til bid og fight, så det er de samme effekter som for fisken. Se [Vejrets effekter](#vejrets-effekter-s34--lavet).
+- `levelId`, `fish` og `weatherEffects` er `null` for et kast uden niveau. `fish` er også `null`, hvis banen ingen fiskearter har.
 
 **Sådan vælges fisken (S2.8)**
 
@@ -399,7 +438,7 @@ Endpoints kræver login og antiforgery-token (S2.13). De arbejder altid på den 
 2. **Sjældenhed:** sjælden = basischance × zonens multiplikator, legendarisk = basischance × zonens multiplikator, almindelig = resten op til 100 %. Med startdataene (0,20 og 0,05) giver rød 100/0/0 %, gul 75/20/5 % og grøn 62,5/30/7,5 %.
 3. Findes der ingen art med den trukne sjældenhed på dybden, bruges den næste lavere (legendarisk → sjælden → almindelig), og ellers den næste højere. Et kast får altid en fisk, hvis banen har arter.
 4. **Art:** én af de passende arter, alle lige sandsynlige.
-5. **Størrelse:** vægt og længde trækkes mellem artens min og max med samme tilfældige andel, så en tung fisk også er lang.
+5. **Størrelse:** vægt og længde trækkes mellem artens min og max med samme tilfældige andel, så en tung fisk også er lang. I storm (S3.4) trækkes andelen mod max: i snit 2/3 i stedet for 1/2.
 
 Chancer og multiplikatorer læses fra databasen ved hvert kast, så ændringer i admin-panelet (S3.7) gælder med det samme.
 

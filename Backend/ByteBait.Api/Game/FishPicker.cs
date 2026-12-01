@@ -15,7 +15,8 @@ public record PickedFish(FishSpecies Species, double WeightKg, double LengthCm);
 //    and if there is none of those either, the next higher. A cast always hooks a fish if the lane has any species.
 // 4. Species: one of the matching species, all equally likely.
 // 5. Size: weight and length are drawn between the species' min and max with the same random fraction,
-//    so a heavy fish is also a long one.
+//    so a heavy fish is also a long one. In a storm (S3.4) the fraction leans towards the max:
+//    1 - (1 - r)², which is 2/3 on average instead of 1/2.
 public class FishPicker(Random random)
 {
     // BESLUTNING (Bjarke, S2.8): strength 0.0–0.49 is a soft cast (shallow), 0.5–1.0 a hard cast (deep).
@@ -50,7 +51,8 @@ public class FishPicker(Random random)
         IReadOnlyCollection<FishSpecies> laneSpecies,
         double strength,
         IReadOnlyDictionary<Rarity, double> baseChances,
-        double zoneMultiplier)
+        double zoneMultiplier,
+        bool storm = false)
     {
         if (laneSpecies.Count == 0)
         {
@@ -66,12 +68,15 @@ public class FishPicker(Random random)
         var matching = candidates.Where(s => s.Rarity == rarity).ToList();
         var species = matching[random.Next(matching.Count)];
 
-        var size = random.NextDouble();
+        var size = SizeFraction(random.NextDouble(), storm);
         return new PickedFish(
             species,
             WeightKg: Math.Round(Between(species.MinWeightKg, species.MaxWeightKg, size), 2),
             LengthCm: Math.Round(Between(species.MinLengthCm, species.MaxLengthCm, size), 1));
     }
+
+    // Where between the species' min and max size the fish lands (0-1). A storm gives bigger fish.
+    public static double SizeFraction(double roll, bool storm) => storm ? 1 - (1 - roll) * (1 - roll) : roll;
 
     private Rarity RollRarity(IReadOnlyDictionary<Rarity, double> chances)
     {
