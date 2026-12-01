@@ -174,4 +174,35 @@ public class FishPickerTests
             Assert.Equal(weightFraction, lengthFraction, 0.01);
         }
     }
+
+    [Theory]
+    [InlineData(0.0, 0.0)]
+    [InlineData(0.5, 0.75)]
+    [InlineData(1.0, 1.0)]
+    public void SizeFraction_leans_towards_the_max_in_a_storm(double roll, double expected)
+    {
+        Assert.Equal(roll, FishPicker.SizeFraction(roll, storm: false));
+        Assert.Equal(expected, FishPicker.SizeFraction(roll, storm: true), 10);
+    }
+
+    [Fact]
+    public void Storm_gives_bigger_fish_on_average_but_within_the_species_limits()
+    {
+        var calm = new FishPicker(new Random(3));
+        var storm = new FishPicker(new Random(3));
+        double calmWeight = 0, stormWeight = 0;
+
+        for (var i = 0; i < Casts; i++)
+        {
+            calmWeight += calm.Pick(FullLane, 0.7, BaseChances, 1)!.WeightKg;
+            var fish = storm.Pick(FullLane, 0.7, BaseChances, 1, storm: true)!;
+            Assert.InRange(fish.WeightKg, 1, 3);
+            Assert.InRange(fish.LengthCm, 20, 60);
+            stormWeight += fish.WeightKg;
+        }
+
+        // Average fraction 1/2 in calm weather and 2/3 in a storm, between 1 and 3 kg
+        Assert.Equal(2.0, calmWeight / Casts, 0.02);
+        Assert.Equal(1 + 2 * 2.0 / 3, stormWeight / Casts, 0.02);
+    }
 }
