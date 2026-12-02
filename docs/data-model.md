@@ -70,6 +70,8 @@ erDiagram
         timestamptz lockout_end
         int money
         string aquarium_share_code UK
+        string opla_token_hash UK
+        timestamptz opla_token_created_at
         timestamptz created_at
     }
     roles {
@@ -167,6 +169,8 @@ erDiagram
 **Udstyr.** `power` er ét tal pr. udstyr, og spillogikken bestemmer, hvad det gør for hver type. Det bedste udstyr af hver type, som spilleren ejer, er det, der bruges. Ejer spilleren intet af en type, er `power` 0. Hvad hver type gør, og de 3 trin i startdataene, står under "Hub" i [api-contract.md](api-contract.md) (S3.5).
 
 **Hub og akvarium (S3.5, S3.6).** En fanget fisk bliver liggende, indtil den sælges eller flyttes til akvariet. `sold_for` gemmer prisen ved salget, så gamle salg ikke ændrer sig, når admin retter priserne. Et akvarium deles via `players.aquarium_share_code`.
+
+**Oplà over WiFi (S3.9).** `players.opla_token_hash` er SHA-256 af det token, spillerens Oplà bruger på WiFi. Selve tokenet vises kun én gang i spillet og gemmes aldrig. Et nyt token erstatter det gamle.
 
 **Spillerkonti (S2.13).** `players` er brugertabellen for ASP.NET Core Identity. Id'et er et `Guid`, og kast, penge og akvarium hører til det. Passwords gemmes kun som hash. `normalized_user_name` er navnet med store bogstaver, så `Fisker` og `fisker` er samme navn. ER-diagrammet viser ikke Identitys interne kolonner og tabeller (`security_stamp`, `concurrency_stamp`, `lockout_enabled`, `player_claims` og `role_claims`). `data_protection_keys` er nøglerne, der beskytter login-cookien.
 

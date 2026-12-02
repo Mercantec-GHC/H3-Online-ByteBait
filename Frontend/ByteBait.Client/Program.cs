@@ -6,6 +6,7 @@ using ByteBait.Client;
 using ByteBait.Client.Accounts;
 using ByteBait.Client.Admin;
 using ByteBait.Client.Hub;
+using ByteBait.Client.Opla;
 using Microsoft.AspNetCore.Components.Authorization;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
@@ -27,5 +28,8 @@ builder.Services.AddScoped<AdminClient>();
 
 // The hub (S3.5): sell fish and buy equipment
 builder.Services.AddScoped<HubClient>();
+
+// The Oplà's WiFi token (S3.9)
+builder.Services.AddScoped<OplaWifiClient>();
 
 await builder.Build().RunAsync();
