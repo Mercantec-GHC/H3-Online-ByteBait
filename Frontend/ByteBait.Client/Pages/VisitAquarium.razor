@@ -1,0 +1,67 @@
+@* Visiting someone's shared aquarium (S3.6). Anyone with the link can open it, without logging in. *@
+@page "/aquarium/{ShareCode}"
+@inject AquariumClient AquariumApi
+
+<PageTitle>@Title | ByteBait</PageTitle>
+
+<main class="aquarium-page">
+    @if (shared is not null)
+    {
+        <h1>@Title</h1>
+        <FishTank Fish="shared.Fish" />
+
+        @if (shared.Fish.Count == 0)
+        {
+            <p>There are no fish in this aquarium yet.</p>
+        }
+        else
+        {
+            <FishTable Fish="shared.Fish" Caption="@($"The fish in {Title}")" />
+        }
+    }
+    else if (notFound)
+    {
+        <h1>Aquarium not found</h1>
+        <p>The link is wrong, or the aquarium isn't shared anymore.</p>
+        <a href="/">Go to ByteBait</a>
+    }
+    else if (loadFailed)
+    {
+        <h1>Aquarium</h1>
+        <div class="admin-load-error" role="alert">
+            <p class="account-error">Couldn't load the aquarium.</p>
+            <button type="button" @onclick="LoadAsync">Try again</button>
+        </div>
+    }
+    else
+    {
+        <h1>Aquarium</h1>
+        <p>Loading the aquarium…</p>
+    }
+</main>
+
+@code {
+    [Parameter] public string ShareCode { get; set; } = "";
+
+    private SharedAquarium? shared;
+    private bool notFound;
+    private bool loadFailed;
+
+    private string Title => shared is null ? "Aquarium" : $"{shared.UserName}'s aquarium";
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loadFailed = false;
+        try
+        {
+            shared = await AquariumApi.GetSharedAsync(ShareCode);
+            notFound = shared is null;
+        }
+        catch (Exception ex) when (ApiError.IsConnectionError(ex))
+        {
+            loadFailed = true;
+        }
+    }
+}

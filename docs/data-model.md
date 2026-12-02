@@ -168,7 +168,7 @@ erDiagram
 
 **Udstyr.** `power` er ét tal pr. udstyr, og spillogikken bestemmer, hvad det gør for hver type. Det bedste udstyr af hver type, som spilleren ejer, er det, der bruges. Ejer spilleren intet af en type, er `power` 0. Hvad hver type gør, og de 3 trin i startdataene, står under "Hub" i [api-contract.md](api-contract.md) (S3.5).
 
-**Hub og akvarium (S3.5, S3.6).** En fanget fisk bliver liggende, indtil den sælges eller flyttes til akvariet. `sold_for` gemmer prisen ved salget, så gamle salg ikke ændrer sig, når admin retter priserne. Et akvarium deles via `players.aquarium_share_code`.
+**Hub og akvarium (S3.5, S3.6).** En fanget fisk bliver liggende, indtil den sælges eller flyttes til akvariet. `sold_for` gemmer prisen ved salget, så gamle salg ikke ændrer sig, når admin retter priserne. Et akvarium deles via `players.aquarium_share_code`: `null` er ikke delt, og koden sættes, når spilleren deler, og fjernes igen, når delingen stoppes (S3.6). En fisk kan tages ud af akvariet igen og sælges.
 
 **Oplà over WiFi (S3.9).** `players.opla_token_hash` er SHA-256 af det token, spillerens Oplà bruger på WiFi. Selve tokenet vises kun én gang i spillet og gemmes aldrig. Et nyt token erstatter det gamle.
 

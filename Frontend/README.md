@@ -70,6 +70,20 @@ level afterwards. Leaving the game page releases USB, so choose **Connect USB** 
 bar shows **Couldn't confirm that you're signed out. Try again.**, so the next person on a shared PC isn't left
 signed in as them.
 
+## Aquarium
+
+`/aquarium` (#35) shows the player's kept fish swimming in a tank, with a table of species, rarity, weight,
+length, lane, level and when the fish was caught (in the player's own time zone). A longer fish is drawn bigger,
+and the colour shows the rarity. With reduced motion the fish stay still.
+
+- **Caught fish you can keep** lists the caught fish that aren't sold or kept yet. **Keep** moves one to the
+  aquarium, and **Remove** takes it out again so it can be sold. The game's catch screen (#21) and the hub can
+  call the same endpoint later.
+- **Share** gives a link, `/aquarium/{shareCode}`, that anyone can open without logging in. It shows the
+  player's username and the fish in the aquarium. **Stop sharing** makes the old link stop working.
+
+The aquarium tests in Chrome run like the cast tests: `node --test Frontend/ByteBait.Client.Tests/browser/aquarium.test.cjs`.
+
 ## Cookie notice
 
 On the first visit every page shows a notice that ByteBait only uses necessary cookies, with **Got it** and a link
