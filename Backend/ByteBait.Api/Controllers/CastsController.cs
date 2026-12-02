@@ -52,6 +52,7 @@ public class CastsController(
             PlayerId = player.Id,
         };
 
+        Gear? gear = null;
         if (dto.LevelId is { } levelId)
         {
             var level = await db.Levels.AsNoTracking().SingleOrDefaultAsync(l => l.Id == levelId, cancellationToken);
@@ -63,8 +64,9 @@ public class CastsController(
 
             cast.LevelId = level.Id;
             weatherEffects ??= WeatherEffects.None;
+            gear = await PlayerGear.LoadAsync(db, player.Id, cancellationToken);
 
-            if (await PickFishAsync(level.LaneId, cast, weatherEffects, cancellationToken) is { } fish)
+            if (await PickFishAsync(level.LaneId, cast, weatherEffects, gear, cancellationToken) is { } fish)
             {
                 cast.FishSpecies = fish.Species;
                 cast.FishSpeciesId = fish.Species.Id;
@@ -77,7 +79,7 @@ public class CastsController(
         await db.SaveChangesAsync(cancellationToken);
 
         // There is no GET endpoint for a single cast yet, so no Location header
-        return Created((string?)null, CastDto.From(cast, weatherEffects));
+        return Created((string?)null, CastDto.From(cast, weatherEffects, gear));
     }
 
     // The weather in the level's town (S3.4). Clear weather if the level or the weather doesn't exist:
@@ -100,7 +102,7 @@ public class CastsController(
 
     // The chances and multipliers are read on every cast, so a change in the admin panel counts straight away
     private async Task<PickedFish?> PickFishAsync(
-        int laneId, Cast cast, WeatherEffects weatherEffects, CancellationToken cancellationToken)
+        int laneId, Cast cast, WeatherEffects weatherEffects, Gear gear, CancellationToken cancellationToken)
     {
         // Locked until the cast is saved, so the species can't be moved away in the meantime
         var species = await db.LaneSpeciesForCastAsync(laneId, cancellationToken);
@@ -110,6 +112,6 @@ public class CastsController(
             .Select(z => (double?)z.Multiplier)
             .SingleOrDefaultAsync(cancellationToken) ?? 1.0;
 
-        return fishPicker.Pick(species, cast.Strength, baseChances, multiplier, weatherEffects.Storm);
+        return fishPicker.Pick(species, cast.Strength, baseChances, multiplier, weatherEffects.Storm, gear);
     }
 }

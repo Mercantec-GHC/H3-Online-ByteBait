@@ -233,6 +233,60 @@ namespace ByteBait.Data.Migrations
                             Price = 150,
                             Type = "line",
                             Version = 0u
+                        },
+                        new
+                        {
+                            Id = 4,
+                            Name = "Boat Rod",
+                            Power = 2,
+                            Price = 700,
+                            Type = "rod",
+                            Version = 0u
+                        },
+                        new
+                        {
+                            Id = 5,
+                            Name = "Shrimp",
+                            Power = 2,
+                            Price = 250,
+                            Type = "bait",
+                            Version = 0u
+                        },
+                        new
+                        {
+                            Id = 6,
+                            Name = "Fluorocarbon Line",
+                            Power = 2,
+                            Price = 500,
+                            Type = "line",
+                            Version = 0u
+                        },
+                        new
+                        {
+                            Id = 7,
+                            Name = "Big Game Rod",
+                            Power = 3,
+                            Price = 1600,
+                            Type = "rod",
+                            Version = 0u
+                        },
+                        new
+                        {
+                            Id = 8,
+                            Name = "Live Bait",
+                            Power = 3,
+                            Price = 700,
+                            Type = "bait",
+                            Version = 0u
+                        },
+                        new
+                        {
+                            Id = 9,
+                            Name = "Steel Leader",
+                            Power = 3,
+                            Price = 1200,
+                            Type = "line",
+                            Version = 0u
                         });
                 });
 

@@ -328,7 +328,7 @@ Serveren regner effekterne ud fra vejret, så spillet og valget af fisk altid er
 | Regn | Nedbør over 0,1 mm eller WMO-kode 51–67 og 80–82 (støvregn, regn, byger). Sne tæller ikke | Fisken bider hurtigere: ventetiden før biddet og pauserne mellem nappene halveres, og biddet varer 25 % længere | `rain`, `biteWaitScale: 0.5`, `biteWindowScale: 1.25` |
 | Storm | Vind fra 14 m/s eller WMO-kode 95–99 (tordenvejr) | Større fisk og hårdere fights. Fisken trækkes mod artens maks. størrelse (i snit 2/3 af vejen fra min til maks. mod 1/2 i klart vejr), og fisken trækker 50 % hårdere | `storm`, `fightStrength: 1.5` |
 
-- Spillet gør selv den grønne zone mindre (omkring midten), ganger ventetiderne i bid-forløbet med `biteWaitScale` og biddets varighed med `biteWindowScale`, og gør fighten hårdere med `fightStrength`.
+- Spillet gør selv den grønne zone mindre (omkring midten), ganger ventetiderne i bid-forløbet med `biteWaitScale` og biddets varighed med `biteWindowScale`. Fighten bruger `gear.fightStrength` fra kastet, hvor stormen og linen (S3.5) er regnet sammen.
 - Den større fisk i storm vælger serveren, når fisken trækkes ved kastet, så spillet ikke kan snyde.
 
 <!-- BESLUTNING | af: @Bmantaz | berører: S2.4 (#20), S2.5 (#21), S3.3 (#32) | ejer af beslutningen: @Bmantaz (S3.4, #33) -->
@@ -424,13 +424,20 @@ Endpoints kræver login og antiforgery-token (S2.13). De arbejder altid på den 
     "biteWaitScale": 0.5,
     "biteWindowScale": 1.25,
     "fightStrength": 1.0
+  },
+  "gear": {
+    "rodPower": 1,
+    "baitPower": 0,
+    "linePower": 1,
+    "fightStrength": 0.8
   }
 }
 ```
 
 - `fish` er den fisk, der sidder på krogen. Spillet bruger den til krogning og fight og viser den, når den er fanget.
-- `weatherEffects` er vejrets effekter i banens by, som fisken blev valgt med (S3.4). Spillet bruger dem til bid og fight, så det er de samme effekter som for fisken. Se [Vejrets effekter](#vejrets-effekter-s34--lavet).
-- `levelId`, `fish` og `weatherEffects` er `null` for et kast uden niveau. `fish` er også `null`, hvis banen ingen fiskearter har.
+- `weatherEffects` er vejrets effekter i banens by, som fisken blev valgt med (S3.4). Spillet bruger dem til bid, så det er de samme effekter som for fisken. Se [Vejrets effekter](#vejrets-effekter-s34--lavet).
+- `gear` er det udstyr, kastet blev lavet med (S3.5). **`gear.fightStrength` er det tal, fighten skal bruge:** hvor hårdt fisken trækker, med både storm og line regnet med (`weatherEffects.fightStrength` × linens træk). Se [Udstyrets effekt](#udstyrets-effekt-s35--lavet).
+- `levelId`, `fish`, `weatherEffects` og `gear` er `null` for et kast uden niveau. `fish` er også `null`, hvis banen ingen fiskearter har.
 
 **Sådan vælges fisken (S2.8)**
 
@@ -496,13 +503,81 @@ Chancer og multiplikatorer læses fra databasen ved hvert kast, så ændringer i
 > **BESLUTNING fra Bjarke (@Bmantaz) i S2.8 (#24).** Påvirker S2.4 (#20) og S2.5 (#21, Andreas @Zikka1987).
 > Fisken forudbestemmes på serveren med RNG i det øjeblik, kastet gemmes – ud fra kastets zone, fangstchancerne og kast-multiplikatoren. Spillet får fisken i svaret fra `POST /api/casts` og kender den derfor før krogning og fight. Klienten sender aldrig art eller størrelse, så man ikke kan snyde. `POST /api/catches` gemmer kun, om fisken blev fanget eller mistet.
 
-### Hub (S3.5)
+### Hub (S3.5 – lavet)
 
 | Metode | URL | Beskrivelse |
 |--------|-----|-------------|
-| `GET` | `/api/hub` | Spillerens penge, usolgte fisk, eget udstyr og udstyr til salg |
-| `POST` | `/api/hub/sell` | Sælg fisk: `{ "catchIds": [1, 2, 3] }` |
-| `POST` | `/api/hub/buy` | Køb udstyr: `{ "equipmentId": 4 }`. `409` hvis der ikke er penge nok |
+| `GET` | `/api/hub` | Spillerens penge, usolgte fisk, alt udstyr i butikken (med om spilleren ejer og bruger det) og spillerens udstyr |
+| `POST` | `/api/hub/sell` | Sælg fisk: `{ "catchIds": [1, 2, 3] }`. Svar: hub'en efter salget |
+| `POST` | `/api/hub/buy` | Køb udstyr: `{ "equipmentId": 4 }`. Svar: hub'en efter købet |
+
+Endpoints kræver login, og `POST` kræver antiforgery-token. De arbejder altid på den spiller, der er logget ind. Siden ligger på `/hub` i spillet.
+
+**Response `200 OK`** (alle tre)
+
+```json
+{
+  "money": 150,
+  "fish": [
+    {
+      "catchId": 12,
+      "speciesId": 1,
+      "name": "Perch",
+      "rarity": "common",
+      "weightKg": 0.65,
+      "lengthCm": 27.5,
+      "laneNumber": 1,
+      "caughtAt": "2026-12-01T10:15:00Z",
+      "price": 10
+    }
+  ],
+  "equipment": [
+    { "id": 1, "type": "rod", "name": "Carbon Rod", "price": 200, "power": 1, "owned": true, "inUse": true },
+    { "id": 4, "type": "rod", "name": "Boat Rod", "price": 700, "power": 2, "owned": false, "inUse": false }
+  ],
+  "gear": { "rodPower": 1, "baitPower": 0, "linePower": 0 }
+}
+```
+
+| Felt | Betydning |
+|------|-----------|
+| `fish` | Spillerens fangede fisk, der hverken er solgt eller i akvariet. Nyeste først. Mistede fisk er ikke med |
+| `fish[].price` | Hvad hub'en betaler for fisken lige nu, se nedenfor |
+| `equipment` | Alt udstyr i butikken: stang, madding, line, billigst først inden for hver type |
+| `equipment[].inUse` | Det bedste udstyr af hver type, spilleren ejer. Det er det, der bruges |
+| `gear` | Styrken (power) på det udstyr, spilleren fisker med. `0`, hvis spilleren intet ejer af typen |
+
+**Salg**
+- Alle fisk sælges på én gang, eller ingen af dem. Prisen gemmes på fangsten (`sold_for`), og pengene lægges til spillerens penge.
+- **Pris:** artens pris × fiskens størrelse inden for artens grænser, fra 50 % for den mindste til 150 % for den største, rundet til hele penge. Artens aktuelle pris bruges, så en ændring i admin-panelet gælder med det samme.
+- `404` (`Fish not found`), hvis en fangst ikke findes eller er en anden spillers.
+- `409` (`Fish can't be sold`), hvis en fisk blev mistet, allerede er solgt eller er i akvariet. Også hvis den samme fisk sælges to steder på samme tid.
+- `400`, hvis `catchIds` er tom eller har over 100 id'er.
+
+**Køb**
+- Man kan eje hvert stykke udstyr én gang. Pengene trækkes kun, hvis der er nok, så to køb på samme tid ikke kan bruge de samme penge.
+- `404`, hvis udstyret ikke findes. `409` (`Not enough money`), hvis der ikke er penge nok. `409` (`Already owned`), hvis spilleren allerede ejer det.
+
+#### Udstyrets effekt (S3.5 – lavet)
+
+| Type | Effekt pr. styrke | Hvem bruger den |
+|------|-------------------|-----------------|
+| Stang | Større fisk. Størrelsen trækkes mod artens maks., halvt så meget som storm (styrke 1: i snit 60 % af vejen mod 50 % uden stang) | Serveren, når fisken vælges |
+| Madding | +25 % chance for sjældne og legendariske fisk (ganges på zonens multiplikator) | Serveren, når fisken vælges |
+| Line | Fisken trækker 20 % svagere i fighten, dog aldrig under 20 % af sit træk | Spillet, via `gear.fightStrength` på kastet |
+
+Startdataene har 3 trin af hver type:
+
+| Trin | Stang | Madding | Line |
+|------|-------|---------|------|
+| 1 (styrke 1) | Carbon Rod, 200 | Nightcrawler, 50 | Braided Line, 150 |
+| 2 (styrke 2) | Boat Rod, 700 | Shrimp, 250 | Fluorocarbon Line, 500 |
+| 3 (styrke 3) | Big Game Rod, 1600 | Live Bait, 700 | Steel Leader, 1200 |
+
+<!-- BESLUTNING | af: @Bmantaz | berører: S2.5 (#21), S3.7 (#36), S4.2 (#44) | ejer af beslutningen: @Bmantaz (S3.5, #34) -->
+> [!NOTE]
+> **BESLUTNING fra Bjarke (@Bmantaz) i S3.5 (#34).** Påvirker S2.5 (fight, Andreas @Zikka1987), S3.7 (admin, Frederik @Juuul999) og S4.2 (balancering).
+> Fiskens pris følger størrelsen (50–150 % af artens pris). Udstyret virker som i tabellen ovenfor, og der er 3 trin af hver type. Priserne kan rettes i admin (S3.7). Styrken kan ikke rettes i admin og balanceres i S4.2.
 
 ### Akvarium (S3.6)
 
@@ -583,7 +658,7 @@ En ændring gælder kun nye kast. Fanget fisk beholder deres vægt og længde, o
 | `GET` | `/api/admin/levels` | Niveauerne med banens nummer og navn, sorteret efter bane og niveau |
 | `PUT` | `/api/admin/levels/{id}` | Ret antal fisk: `{ "requiredFish": 6, "version": 1234 }` |
 
-`GET` og `PUT /api/admin/catch-chances` har samme body, så panelet kan sende det, det fik, tilbage med de nye tal:
+`GET` og `PUT /api/admin/catch-chances` har samme body, så panelet kan sende det, det fik, tilbage med de nye tal. `GET` har også `bestBaitScale`: hvor meget den bedste madding i hub'en hæver chancerne (1 + 0,25 pr. styrke, så ×1,75 med styrke 3). `PUT` ignorerer den:
 
 ```json
 {
@@ -603,7 +678,7 @@ En ændring gælder kun nye kast. Fanget fisk beholder deres vægt og længde, o
 |------|------|
 | `rarities` | Præcis én `rare` og én `legendary`. `baseChance` 0–1 (0,2 = 20 %) |
 | `zones` | Præcis én `red`, `yellow` og `green`. `multiplier` 0–10 |
-| Begge | `rare` + `legendary` gange den største `multiplier` må højst være 100 %. Almindelige fisk får resten (se [datamodellen](data-model.md)) |
+| Begge | `rare` + `legendary` gange den største `multiplier` gange den bedste madding i hub'en må højst være 100 %. Almindelige fisk får resten (se [datamodellen](data-model.md)) |
 | `price` | 0–100000 |
 | `requiredFish` | 1–1000 |
 | `version` | Den `version`, rækken havde, da formularen blev åbnet. Kræves ved alle `PUT` |

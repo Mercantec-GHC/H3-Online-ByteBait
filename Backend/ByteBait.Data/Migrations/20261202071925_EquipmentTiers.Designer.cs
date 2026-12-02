@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace ByteBait.Data.Migrations
 {
     [DbContext(typeof(ByteBaitDbContext))]
-    [Migration("20261202082152_OplaToken")]
-    partial class OplaToken
+    [Migration("20261202071925_EquipmentTiers")]
+    partial class EquipmentTiers
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -234,6 +234,60 @@ namespace ByteBait.Data.Migrations
                             Name = "Braided Line",
                             Power = 1,
                             Price = 150,
+                            Type = "line",
+                            Version = 0u
+                        },
+                        new
+                        {
+                            Id = 4,
+                            Name = "Boat Rod",
+                            Power = 2,
+                            Price = 700,
+                            Type = "rod",
+                            Version = 0u
+                        },
+                        new
+                        {
+                            Id = 5,
+                            Name = "Shrimp",
+                            Power = 2,
+                            Price = 250,
+                            Type = "bait",
+                            Version = 0u
+                        },
+                        new
+                        {
+                            Id = 6,
+                            Name = "Fluorocarbon Line",
+                            Power = 2,
+                            Price = 500,
+                            Type = "line",
+                            Version = 0u
+                        },
+                        new
+                        {
+                            Id = 7,
+                            Name = "Big Game Rod",
+                            Power = 3,
+                            Price = 1600,
+                            Type = "rod",
+                            Version = 0u
+                        },
+                        new
+                        {
+                            Id = 8,
+                            Name = "Live Bait",
+                            Power = 3,
+                            Price = 700,
+                            Type = "bait",
+                            Version = 0u
+                        },
+                        new
+                        {
+                            Id = 9,
+                            Name = "Steel Leader",
+                            Power = 3,
+                            Price = 1200,
                             Type = "line",
                             Version = 0u
                         });
@@ -896,15 +950,6 @@ namespace ByteBait.Data.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("normalized_user_name");
 
-                    b.Property<DateTime?>("OplaTokenCreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("opla_token_created_at");
-
-                    b.Property<string>("OplaTokenHash")
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)")
-                        .HasColumnName("opla_token_hash");
-
                     b.Property<string>("PasswordHash")
                         .HasColumnType("text")
                         .HasColumnName("password_hash");
@@ -929,10 +974,6 @@ namespace ByteBait.Data.Migrations
                     b.HasIndex("NormalizedUserName")
                         .IsUnique()
                         .HasDatabaseName("ix_players_normalized_user_name");
-
-                    b.HasIndex("OplaTokenHash")
-                        .IsUnique()
-                        .HasDatabaseName("ix_players_opla_token_hash");
 
                     b.ToTable("players", null, t =>
                         {

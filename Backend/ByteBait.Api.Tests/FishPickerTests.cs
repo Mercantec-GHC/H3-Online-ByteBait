@@ -181,8 +181,50 @@ public class FishPickerTests
     [InlineData(1.0, 1.0)]
     public void SizeFraction_leans_towards_the_max_in_a_storm(double roll, double expected)
     {
-        Assert.Equal(roll, FishPicker.SizeFraction(roll, storm: false));
-        Assert.Equal(expected, FishPicker.SizeFraction(roll, storm: true), 10);
+        Assert.Equal(roll, FishPicker.SizeFraction(roll, FishPicker.SizeExponent(storm: false, rodPower: 0)), 10);
+        Assert.Equal(expected, FishPicker.SizeFraction(roll, FishPicker.SizeExponent(storm: true, rodPower: 0)), 10);
+    }
+
+    [Theory]
+    [InlineData(false, 0, 1.0)]
+    [InlineData(true, 0, 2.0)]
+    [InlineData(false, 1, 1.5)]
+    [InlineData(false, 3, 2.5)]
+    [InlineData(true, 1, 2.5)]
+    public void SizeExponent_adds_the_storm_and_half_a_step_per_rod_power(bool storm, int rodPower, double expected)
+    {
+        Assert.Equal(expected, FishPicker.SizeExponent(storm, rodPower));
+    }
+
+    [Fact]
+    public void Rod_gives_bigger_fish_on_average()
+    {
+        var picker = new FishPicker(new Random(5));
+        double weight = 0;
+
+        for (var i = 0; i < Casts; i++)
+        {
+            weight += picker.Pick(FullLane, 0.7, BaseChances, 1, gear: new Gear(RodPower: 1, BaitPower: 0, LinePower: 0))!.WeightKg;
+        }
+
+        // k = 1.5 gives an average fraction of 1.5 / 2.5 = 0.6, between 1 and 3 kg
+        Assert.Equal(1 + 2 * 0.6, weight / Casts, 0.02);
+    }
+
+    [Fact]
+    public void Bait_gives_more_rare_and_legendary_fish()
+    {
+        var picker = new FishPicker(new Random(9));
+        var counts = new Dictionary<Rarity, int> { [Rarity.Common] = 0, [Rarity.Rare] = 0, [Rarity.Legendary] = 0 };
+
+        for (var i = 0; i < Casts; i++)
+        {
+            counts[picker.Pick(FullLane, 0.7, BaseChances, 1.5, gear: new Gear(RodPower: 0, BaitPower: 1, LinePower: 0))!.Species.Rarity]++;
+        }
+
+        // Green (×1.5) with power 1 bait (×1.25): rare 0.20 × 1.875 = 37.5 %, legendary 0.05 × 1.875 = 9.375 %
+        Assert.Equal(0.375, counts[Rarity.Rare] / (double)Casts, 0.01);
+        Assert.Equal(0.09375, counts[Rarity.Legendary] / (double)Casts, 0.01);
     }
 
     [Fact]
