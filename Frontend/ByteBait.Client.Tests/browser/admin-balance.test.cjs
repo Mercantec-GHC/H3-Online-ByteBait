@@ -11,6 +11,8 @@ const api = path => new URL(path, balanceUrl).href;
 const chances = (rare, green, version) => ({
     rarities: [{ rarity: "rare", baseChance: rare, version }, { rarity: "legendary", baseChance: 0.05, version }],
     zones: [{ zone: "red", multiplier: 0, version }, { zone: "yellow", multiplier: 1, version }, { zone: "green", multiplier: green, version }],
+    // The best bait in the hub (power 3) raises rare and legendary x1.75
+    bestBaitScale: 1.75,
 });
 const rod = (price, version) => ({ id: 1, type: "rod", name: "Carbon Rod", price, version });
 const level = (requiredFish, version) =>
@@ -43,12 +45,15 @@ async function openBalance(t, width = 1280) {
     return { page, state, puts };
 }
 
-// The text of the preview table's row for a zone, e.g. "Green 62.5 % 30 % 7.5 %"
-const outcome = (page, zone) => page.getByRole("row").filter({ has: page.getByRole("rowheader", { name: zone, exact: true }) }).innerText();
+// The text of a zone's row in one of the preview tables, e.g. "Green 62.5 % 30 % 7.5 %"
+const withoutBait = "What a cast in each zone gives without bait";
+const withBestBait = "With the best bait in the hub (×1.75)";
+const outcome = (page, table, zone) => page.getByRole("table", { name: table, exact: true }).getByRole("row").filter({ has: page.getByRole("rowheader", { name: zone, exact: true }) }).innerText();
 
 test("the preview follows the form, more than 100 % is caught before saving, and a save sends fractions and versions", async t => {
     const { page, state } = await openBalance(t);
-    assert.match(await outcome(page, "Green"), /62\.5 %\s+30 %\s+7\.5 %/);
+    assert.match(await outcome(page, withoutBait, "Green"), /62\.5 %\s+30 %\s+7\.5 %/);
+    assert.match(await outcome(page, withBestBait, "Green"), /34\.4 %\s+52\.5 %\s+13\.1 %/);
 
     const sent = [];
     await page.route(api("/api/admin/catch-chances"), route => {
@@ -58,16 +63,17 @@ test("the preview follows the form, more than 100 % is caught before saving, and
         return route.fulfill({ json: state.chances });
     });
 
-    // (20 % + 5 %) x 5 = 125 %
+    // (20 % + 5 %) x 5 x 1.75 = 218.75 %
     await page.locator("#green").fill("5");
     await page.locator("#green").press("Tab");
     await page.getByRole("button", { name: "Save chances", exact: true }).click();
-    await page.getByText("Rare and legendary together would be 125 % in the best zone. Keep it at 100 % or less.").waitFor();
+    await page.getByText("Rare and legendary together would be 218.8 % in the best zone with the best bait (×1.75). Keep it at 100 % or less.").waitFor();
     assert.equal(sent.length, 0);
 
     await page.locator("#green").fill("2");
     await page.locator("#green").press("Tab");
-    assert.match(await outcome(page, "Green"), /50 %\s+40 %\s+10 %/);
+    assert.match(await outcome(page, withoutBait, "Green"), /50 %\s+40 %\s+10 %/);
+    assert.match(await outcome(page, withBestBait, "Green"), /12\.5 %\s+70 %\s+17\.5 %/);
     await page.getByRole("button", { name: "Save chances", exact: true }).click();
 
     await page.waitForFunction(() => document.querySelector("#green")?.value === "2");

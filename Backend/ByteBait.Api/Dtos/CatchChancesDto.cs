@@ -5,16 +5,18 @@ using ByteBait.Data.Entities;
 namespace ByteBait.Api.Dtos;
 
 // The catch chances and cast multipliers in the admin panel (S3.7, see docs/api-contract.md, "Admin").
-// Saved together, because the rule below is about all of them at once.
-public record CatchChancesDto(IReadOnlyList<RarityChanceDto> Rarities, IReadOnlyList<ZoneMultiplierDto> Zones)
+// Saved together, because the 100 % rule is about all of them at once.
+// BestBaitScale is how much the best bait in the shop raises the chances (S3.5), e.g. 1.75, so the panel can show it.
+public record CatchChancesDto(IReadOnlyList<RarityChanceDto> Rarities, IReadOnlyList<ZoneMultiplierDto> Zones, double BestBaitScale)
 {
-    public static CatchChancesDto From(IEnumerable<RarityChance> rarities, IEnumerable<ZoneMultiplier> zones) => new(
+    public static CatchChancesDto From(IEnumerable<RarityChance> rarities, IEnumerable<ZoneMultiplier> zones, double bestBaitScale) => new(
         rarities.OrderBy(r => r.Rarity)
             .Select(r => new RarityChanceDto(r.Rarity.ToString().ToLowerInvariant(), r.BaseChance, r.Version))
             .ToList(),
         zones.OrderBy(z => z.Zone)
             .Select(z => new ZoneMultiplierDto(z.Zone.ToString().ToLowerInvariant(), z.Multiplier, z.Version))
-            .ToList());
+            .ToList(),
+        bestBaitScale);
 }
 
 public record RarityChanceDto(string Rarity, double BaseChance, uint Version);
@@ -33,8 +35,8 @@ public class SaveCatchChancesDto : IValidatableObject
     [Required]
     public List<SaveZoneMultiplierDto>? Zones { get; set; }
 
-    // The fish picker gives common fish what is left of 100 %, so rare and legendary together may not be more
-    // than 100 % in the best zone (docs/data-model.md). The database can't check it across rows, so it is checked here.
+    // Every rarity and zone exactly once. The 100 % rule needs the best bait from the database,
+    // so it is checked in AdminCatchChancesController with HighestChance.
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (Rarities is null || Zones is null)
@@ -51,17 +53,15 @@ public class SaveCatchChancesDto : IValidatableObject
         {
             yield return new ValidationResult("Send exactly one multiplier for red, yellow and green.", ["zones"]);
         }
-
-        var special = Rarities.Sum(r => r.BaseChance ?? 0);
-        var best = Zones.Count == 0 ? 0 : Zones.Max(z => z.Multiplier ?? 0);
-        if (special * best > 1 + 1e-9)
-        {
-            yield return new ValidationResult(
-                string.Create(CultureInfo.InvariantCulture,
-                    $"Rare and legendary together would be {special * best:0.#%} in the best zone. Keep it at 100 % or less."),
-                ["rarities"]);
-        }
     }
+
+    // Rare and legendary together for a player in the best zone with the best bait. The fish picker gives common fish
+    // what is left of 100 %, so this may not pass 100 % (docs/data-model.md).
+    public double HighestChance(double bestBaitScale) =>
+        Rarities!.Sum(r => r.BaseChance!.Value) * Zones!.Max(z => z.Multiplier!.Value) * bestBaitScale;
+
+    public static string TooHighMessage(double chance, double bestBaitScale) => string.Create(CultureInfo.InvariantCulture,
+        $"Rare and legendary together would be {chance:0.#%} in the best zone with the best bait (×{bestBaitScale:0.##}). Keep it at 100 % or less.");
 
     private static bool SameSet(IEnumerable<string?> sent, string[] expected)
     {

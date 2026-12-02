@@ -33,8 +33,9 @@
         <section aria-labelledby="chances-heading">
             <h2 id="chances-heading">Catch chances</h2>
             <p>
-                The chance of a rare or legendary fish is its chance times the cast zone's multiplier.
-                Common fish get the rest. A change counts from the next cast.
+                The chance of a rare or legendary fish is its chance times the cast zone's multiplier, and bait from the
+                hub raises it further. Common fish get the rest, so with the best bait it may not pass 100 %.
+                A change counts from the next cast.
             </p>
 
             <EditForm Model="chances" OnValidSubmit="SaveChancesAsync" FormName="chances" class="species-form">
@@ -76,30 +77,8 @@
                 </div>
             </EditForm>
 
-            <div class="table-scroll">
-                <table>
-                    <caption>What a cast in each zone gives with the values above</caption>
-                    <thead>
-                        <tr>
-                            <th scope="col">Zone</th>
-                            <th scope="col">Common</th>
-                            <th scope="col">Rare</th>
-                            <th scope="col">Legendary</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var outcome in chances.Outcomes)
-                        {
-                            <tr>
-                                <th scope="row">@(char.ToUpperInvariant(outcome.Zone[0]) + outcome.Zone[1..])</th>
-                                <td>@Percent(outcome.Common)</td>
-                                <td>@Percent(outcome.Rare)</td>
-                                <td>@Percent(outcome.Legendary)</td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
+            <ChanceOutcomes Caption="What a cast in each zone gives without bait" Outcomes="chances.Outcomes" />
+            <ChanceOutcomes Caption="@BestBaitCaption" Outcomes="chances.OutcomesWithBestBait" />
         </section>
 
         <section aria-labelledby="equipment-heading">
@@ -299,5 +278,6 @@
 
     private static ApiError Invalid(string message) => new(message, new Dictionary<string, string[]>());
 
-    private static string Percent(double percent) => string.Create(CultureInfo.InvariantCulture, $"{percent:0.#} %");
+    private string BestBaitCaption =>
+        string.Create(CultureInfo.InvariantCulture, $"With the best bait in the hub (×{chances!.BestBaitScale:0.##})");
 }

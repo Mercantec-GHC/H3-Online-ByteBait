@@ -51,6 +51,22 @@ public class ClientBalanceTests
         Assert.Contains("110 %", Assert.Single(errors).ErrorMessage);
     }
 
+    // 25 % x 1.5 = 37.5 % is fine without bait, but x 3 for a strong bait would be 112.5 %
+    [Fact]
+    public void The_rule_and_the_preview_count_the_best_bait()
+    {
+        var form = CatchChancesForm.From(Seeded with { BestBaitScale = 3 });
+
+        var green = form.OutcomesWithBestBait.Single(o => o.Zone == "green");
+        Assert.Equal(90, green.Rare, precision: 6);
+        Assert.Equal(22.5, green.Legendary, precision: 6);
+        Assert.Equal(0, green.Common, precision: 6);
+
+        var errors = new List<ValidationResult>();
+        Assert.False(Validator.TryValidateObject(form, new ValidationContext(form), errors, validateAllProperties: true));
+        Assert.Contains("112.5 % in the best zone with the best bait (×3)", Assert.Single(errors).ErrorMessage);
+    }
+
     [Theory]
     [InlineData("Species has changed", true)]
     [InlineData("Catch chances have changed", true)]
