@@ -166,7 +166,7 @@ erDiagram
 
 **Udstyr.** `power` er ét tal pr. udstyr, og spillogikken bestemmer, hvad det gør for hver type. Det bedste udstyr af hver type, som spilleren ejer, er det, der bruges. Ejer spilleren intet af en type, er `power` 0. Hvad hver type gør, og de 3 trin i startdataene, står under "Hub" i [api-contract.md](api-contract.md) (S3.5).
 
-**Hub og akvarium (S3.5, S3.6).** En fanget fisk bliver liggende, indtil den sælges eller flyttes til akvariet. `sold_for` gemmer prisen ved salget, så gamle salg ikke ændrer sig, når admin retter priserne. Et akvarium deles via `players.aquarium_share_code`.
+**Hub og akvarium (S3.5, S3.6).** En fanget fisk bliver liggende, indtil den sælges eller flyttes til akvariet. `sold_for` gemmer prisen ved salget, så gamle salg ikke ændrer sig, når admin retter priserne. Et akvarium deles via `players.aquarium_share_code`: `null` er ikke delt, og koden sættes, når spilleren deler, og fjernes igen, når delingen stoppes (S3.6). En fisk kan tages ud af akvariet igen og sælges.
 
 **Spillerkonti (S2.13).** `players` er brugertabellen for ASP.NET Core Identity. Id'et er et `Guid`, og kast, penge og akvarium hører til det. Passwords gemmes kun som hash. `normalized_user_name` er navnet med store bogstaver, så `Fisker` og `fisker` er samme navn. ER-diagrammet viser ikke Identitys interne kolonner og tabeller (`security_stamp`, `concurrency_stamp`, `lockout_enabled`, `player_claims` og `role_claims`). `data_protection_keys` er nøglerne, der beskytter login-cookien.
 

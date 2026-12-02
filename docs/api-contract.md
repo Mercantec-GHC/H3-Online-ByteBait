@@ -579,19 +579,44 @@ Startdataene har 3 trin af hver type:
 > **BESLUTNING fra Bjarke (@Bmantaz) i S3.5 (#34).** Påvirker S2.5 (fight, Andreas @Zikka1987), S3.7 (admin, Frederik @Juuul999) og S4.2 (balancering).
 > Fiskens pris følger størrelsen (50–150 % af artens pris). Udstyret virker som i tabellen ovenfor, og der er 3 trin af hver type. Priserne kan rettes i admin (S3.7). Styrken kan ikke rettes i admin og balanceres i S4.2.
 
-### Akvarium (S3.6)
+### Akvarium (S3.6 – lavet)
 
-<!-- FORSLAG | af: @Bmantaz | berører: S3.6 (#35) | ejer: @Juuul999 | status: ikke besluttet -->
-> [!WARNING]
-> **FORSLAG fra Bjarke (@Bmantaz) – ikke besluttet.**
-> Berører S3.6 (#35, Frederik @Juuul999). Hele tabellen nedenfor er et forslag.
+<!-- BESLUTNING | af: @Juuul999 | berører: S3.6 (#35), S2.5 (#21) | bygger på Bjarkes forslag -->
+> [!NOTE]
+> **BESLUTNING fra Frederik (@Juuul999) i S3.6 (#35).** Bygger på Bjarkes forslag. Delingen kan også stoppes, og det delte akvarium viser spillerens brugernavn, fordi spilleren selv har valgt at dele det. Spillets fangstskærm (#21) og hub'en (#123) kan sende en fisk til akvariet med `POST /api/aquarium`.
 
 | Metode | URL | Beskrivelse |
 |--------|-----|-------------|
-| `GET` | `/api/aquarium` | Spillerens fisk i akvariet (art, størrelse, sted, tidspunkt) |
-| `POST` | `/api/aquarium` | Flyt en fangst til akvariet i stedet for at sælge den: `{ "catchId": 1 }` |
-| `DELETE` | `/api/aquarium/{catchId}` | Fjern en fisk fra akvariet |
-| `GET` | `/api/aquarium/shared/{shareCode}` | Et delt akvarium. Kræver ikke login |
+| `GET` | `/api/aquarium` | Spillerens fisk i akvariet, de fangede fisk, der kan gemmes (`canKeep`), og delingskoden (`shareCode`, `null` hvis ikke delt) |
+| `POST` | `/api/aquarium` | Flyt en fangst til akvariet i stedet for at sælge den: `{ "catchId": 1 }`. Svar: akvariet |
+| `DELETE` | `/api/aquarium/{catchId}` | Tag en fisk ud af akvariet igen, så den kan sælges. Svar: akvariet |
+| `POST` | `/api/aquarium/share` | Del akvariet. Svar: `{ "shareCode": "AbC123xyz0" }`. Deles det igen, er det samme kode |
+| `DELETE` | `/api/aquarium/share` | Stop delingen. Gamle links holder op med at virke. Svar: `204` |
+| `GET` | `/api/aquarium/shared/{shareCode}` | Et delt akvarium: `{ "userName": "...", "fish": [...] }`. Kræver ikke login |
+
+En fisk har art, sjældenhed, størrelse, sted og tidspunkt:
+
+```json
+{
+  "catchId": 4,
+  "speciesId": 2,
+  "name": "Pike",
+  "rarity": "legendary",
+  "weightKg": 7.5,
+  "lengthCm": 91.2,
+  "laneNumber": 1,
+  "laneName": "Nordborg Lake",
+  "levelNumber": 2,
+  "caughtAt": "2026-12-02T09:15:00Z"
+}
+```
+
+- Alt andet end det delte akvarium kræver login og gælder kun spillerens egne fisk. `POST` og `DELETE` kræver antiforgery-token.
+- `404` for en fisk, der ikke findes, og for en anden spillers fisk, ligesom i hub'en.
+- `409` med titlen `Fish can't be kept`, hvis fisken er mistet, solgt eller allerede i akvariet. Tjekket sker i samme SQL-sætning som flytningen, så et salg i hub'en på samme tid ikke også går igennem.
+- `404` for en delingskode, der ikke findes eller er stoppet. Svaret er det samme i begge tilfælde.
+- Delingskoden er 10 tegn (A–Z, a–z, 0–9), lavet med en kryptografisk tilfældighedsgenerator, så et link ikke kan gættes.
+- Det delte akvarium viser kun brugernavnet og fiskene i akvariet, ikke penge, udstyr eller fisk uden for akvariet.
 
 ### Admin (S2.11, S3.7, S3.8)
 

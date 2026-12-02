@@ -1,0 +1,50 @@
+@* The tank where the fish swim back and forth (S3.6). Used on the player's own aquarium and on a shared one.
+   A longer fish is drawn bigger, and the colour shows the rarity. The tables below the tank list the details,
+   so the tank itself is just a picture for screen readers. With reduced motion the fish stay where they are. *@
+@using System.Globalization
+
+<div class="fish-tank" role="img" aria-label="@Label">
+    @for (var i = 0; i < Fish.Count; i++)
+    {
+        var fish = Fish[i];
+        <div class="fish fish--@fish.Rarity" style="@Style(fish, i)">
+            <svg viewBox="0 0 100 50" aria-hidden="true" focusable="false">
+                <polygon class="fish-tail" points="0,8 26,25 0,42" />
+                <ellipse class="fish-body" cx="58" cy="25" rx="40" ry="20" />
+                <circle class="fish-eye" cx="82" cy="20" r="4" />
+            </svg>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<AquariumFish> Fish { get; set; } = [];
+
+    private const double SmallestWidthPx = 40;
+    private const double BiggestWidthPx = 120;
+
+    private string Label => Fish.Count switch
+    {
+        0 => "An empty aquarium",
+        1 => "An aquarium with 1 fish",
+        _ => $"An aquarium with {Fish.Count} fish",
+    };
+
+    // Size from the length compared to the other fish in the tank. Height, speed and starting point come from the
+    // catch id, so a fish swims the same way every time the page is opened, and two fish rarely swim side by side.
+    private string Style(AquariumFish fish, int index)
+    {
+        var shortest = Fish.Min(f => f.LengthCm);
+        var longest = Fish.Max(f => f.LengthCm);
+        var share = longest > shortest ? (fish.LengthCm - shortest) / (longest - shortest) : 0.5;
+        var width = SmallestWidthPx + (BiggestWidthPx - SmallestWidthPx) * share;
+
+        var top = 8 + (index * 29 + fish.CatchId * 7) % 62;
+        var seconds = 14 + fish.CatchId % 7 * 2;
+        var delay = -(fish.CatchId % 11);
+        var still = 4 + (index * 23) % 70;
+
+        return string.Create(CultureInfo.InvariantCulture,
+            $"--fish-width: {width:0}px; --fish-still: {still}%; top: {top}%; animation-duration: {seconds}s; animation-delay: {delay}s;");
+    }
+}

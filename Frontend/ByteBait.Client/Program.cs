@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 using ByteBait.Client;
 using ByteBait.Client.Accounts;
 using ByteBait.Client.Admin;
+using ByteBait.Client.Aquarium;
 using ByteBait.Client.Hub;
 using Microsoft.AspNetCore.Components.Authorization;
 
@@ -24,6 +25,7 @@ builder.Services.AddScoped<AccountClient>();
 
 // The admin panel (S2.11). The API checks the admin role on every call.
 builder.Services.AddScoped<AdminClient>();
+builder.Services.AddScoped<AquariumClient>();
 
 // The hub (S3.5): sell fish and buy equipment
 builder.Services.AddScoped<HubClient>();

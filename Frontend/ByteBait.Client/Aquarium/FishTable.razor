@@ -1,0 +1,63 @@
+@* The fish as a table: species, rarity, size, where and when it was caught.
+   ButtonText adds a button to each row (Keep or Remove), and the page decides what it does. *@
+@using System.Globalization
+
+<div class="table-scroll">
+    <table>
+        <caption>@Caption</caption>
+        <thead>
+            <tr>
+                <th scope="col">Fish</th>
+                <th scope="col">Rarity</th>
+                <th scope="col">Weight</th>
+                <th scope="col">Length</th>
+                <th scope="col">Caught at</th>
+                <th scope="col">Caught</th>
+                @if (ButtonText is not null)
+                {
+                    <th scope="col"><span class="visually-hidden">Actions</span></th>
+                }
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var fish in Fish)
+            {
+                <tr>
+                    <th scope="row">@fish.Name</th>
+                    <td>@fish.Rarity</td>
+                    <td>@Number(fish.WeightKg) kg</td>
+                    <td>@Number(fish.LengthCm) cm</td>
+                    <td>@fish.LaneName, level @fish.LevelNumber</td>
+                    <td><time datetime="@fish.CaughtAt.ToString("o", CultureInfo.InvariantCulture)">@When(fish.CaughtAt)</time></td>
+                    @if (ButtonText is not null)
+                    {
+                        <td class="row-actions">
+                            <button type="button" @onclick="() => OnButton.InvokeAsync(fish)" disabled="@Disabled">
+                                @ButtonText @fish.Name
+                            </button>
+                        </td>
+                    }
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<AquariumFish> Fish { get; set; } = [];
+
+    [Parameter, EditorRequired] public string Caption { get; set; } = "";
+
+    // Null for a table without buttons, like on a shared aquarium
+    [Parameter] public string? ButtonText { get; set; }
+
+    [Parameter] public EventCallback<AquariumFish> OnButton { get; set; }
+
+    [Parameter] public bool Disabled { get; set; }
+
+    private static string Number(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+
+    // In the player's own time zone, e.g. "2 Dec 2026, 09:15"
+    private static string When(DateTime caughtAt) =>
+        caughtAt.ToLocalTime().ToString("d MMM yyyy, HH:mm", CultureInfo.InvariantCulture);
+}
