@@ -17,6 +17,9 @@ public class RarityChanceConfiguration : IEntityTypeConfiguration<RarityChance>
 
         builder.HasKey(r => r.Rarity);
 
+        // Mapped to the system column xmin, so no column is added to the table
+        builder.Property(r => r.Version).IsRowVersion();
+
         builder.Property(r => r.Rarity).HasLowercaseConversion();
 
         // The example values from the product description. Can be changed in the admin panel.

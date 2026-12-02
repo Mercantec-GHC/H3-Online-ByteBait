@@ -43,8 +43,16 @@ created, edited and deleted (#27). It needs the `admin` role; see the
 missing a rarity at a depth, and lanes with no species at all, where a cast gives no fish. A form remembers the
 species' `version`, so if another admin saved it in the meantime, the save is turned down with
 **Open the latest version**. Edit and Delete are locked while a save or delete is on its way, and if the list
-can't be fetched again afterwards, **Try again** fetches it. [Admin tests in Chrome](#cast-saving-tests-in-chrome)
-run like the cast tests: `node --test Frontend/ByteBait.Client.Tests/browser/admin-panel.test.cjs`.
+can't be fetched again afterwards, **Try again** fetches it.
+
+`/admin/balance` balances the game (#36): the catch chances and cast multipliers, equipment prices and how many
+fish each level needs. A table shows what a cast in each zone gives with the values in the form, and the form
+turns down rare and legendary over 100 % in the best zone before anything is sent. The chances are saved
+together. A price or a level is saved one row at a time, and if another admin saved that row first, the page
+shows their value instead.
+
+[Admin tests in Chrome](#cast-saving-tests-in-chrome) run like the cast tests:
+`node --test Frontend/ByteBait.Client.Tests/browser/admin-panel.test.cjs` and `admin-balance.test.cjs`.
 
 The login cookie is `HttpOnly`,
 so the client asks `GET /api/account/me` who is signed in (`PlayerAuthenticationStateProvider`).

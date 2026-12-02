@@ -18,6 +18,9 @@ public class LevelConfiguration : IEntityTypeConfiguration<Level>
 
         builder.HasKey(l => l.Id);
 
+        // Mapped to the system column xmin, so no column is added to the table
+        builder.Property(l => l.Version).IsRowVersion();
+
         // Level 1 and 2 only once per lane
         builder.HasIndex(l => new { l.LaneId, l.Number }).IsUnique();
 

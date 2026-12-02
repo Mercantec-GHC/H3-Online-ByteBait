@@ -14,4 +14,7 @@ public class Equipment
     // How good it is. The game logic decides what it does for each type,
     // e.g. heavier fish for a rod, more rare fish for bait, fewer lost fish for a line.
     public int Power { get; set; }
+
+    // PostgreSQL's xmin, so the admin panel can't overwrite another admin's change (see FishSpecies.Version)
+    public uint Version { get; set; }
 }

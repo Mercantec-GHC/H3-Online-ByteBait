@@ -25,4 +25,9 @@ internal sealed record AntiforgeryTokenResponse(string Token);
 [JsonSerializable(typeof(HubState))]
 [JsonSerializable(typeof(SellRequest))]
 [JsonSerializable(typeof(BuyRequest))]
+[JsonSerializable(typeof(CatchChances))]
+[JsonSerializable(typeof(List<AdminEquipment>))]
+[JsonSerializable(typeof(EquipmentPriceRequest))]
+[JsonSerializable(typeof(List<AdminLevel>))]
+[JsonSerializable(typeof(RequiredFishRequest))]
 internal partial class ApiJsonContext : JsonSerializerContext { }

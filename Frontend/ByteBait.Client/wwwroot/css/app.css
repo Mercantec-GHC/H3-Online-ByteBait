@@ -214,6 +214,32 @@ code {
     margin-left: 0.4rem;
 }
 
+/* Links between the admin pages (S3.7) */
+.admin-nav {
+    display: flex;
+    gap: 1rem;
+    margin-bottom: 0.5rem;
+}
+
+    .admin-nav a.active {
+        font-weight: bold;
+        text-decoration: none;
+    }
+
+/* The Balance page: one section per kind of setting, with room between them */
+.admin-page section {
+    margin-top: 2rem;
+}
+
+.admin-page caption {
+    text-align: left;
+    padding-bottom: 0.3rem;
+}
+
+.balance-number {
+    width: 7rem;
+}
+
 .visually-hidden {
     position: absolute;
     width: 1px;
