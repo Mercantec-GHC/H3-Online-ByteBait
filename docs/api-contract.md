@@ -658,7 +658,7 @@ En ændring gælder kun nye kast. Fanget fisk beholder deres vægt og længde, o
 | `GET` | `/api/admin/levels` | Niveauerne med banens nummer og navn, sorteret efter bane og niveau |
 | `PUT` | `/api/admin/levels/{id}` | Ret antal fisk: `{ "requiredFish": 6, "version": 1234 }` |
 
-`GET` og `PUT /api/admin/catch-chances` har samme body, så panelet kan sende det, det fik, tilbage med de nye tal:
+`GET` og `PUT /api/admin/catch-chances` har samme body, så panelet kan sende det, det fik, tilbage med de nye tal. `GET` har også `bestBaitScale`: hvor meget den bedste madding i hub'en hæver chancerne (1 + 0,25 pr. styrke, så ×1,75 med styrke 3). `PUT` ignorerer den:
 
 ```json
 {
@@ -678,7 +678,7 @@ En ændring gælder kun nye kast. Fanget fisk beholder deres vægt og længde, o
 |------|------|
 | `rarities` | Præcis én `rare` og én `legendary`. `baseChance` 0–1 (0,2 = 20 %) |
 | `zones` | Præcis én `red`, `yellow` og `green`. `multiplier` 0–10 |
-| Begge | `rare` + `legendary` gange den største `multiplier` må højst være 100 %. Almindelige fisk får resten (se [datamodellen](data-model.md)) |
+| Begge | `rare` + `legendary` gange den største `multiplier` gange den bedste madding i hub'en må højst være 100 %. Almindelige fisk får resten (se [datamodellen](data-model.md)) |
 | `price` | 0–100000 |
 | `requiredFish` | 1–1000 |
 | `version` | Den `version`, rækken havde, da formularen blev åbnet. Kræves ved alle `PUT` |

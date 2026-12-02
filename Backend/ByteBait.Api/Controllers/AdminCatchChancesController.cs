@@ -1,4 +1,5 @@
 using ByteBait.Api.Dtos;
+using ByteBait.Api.Game;
 using ByteBait.Data;
 using ByteBait.Data.Entities;
 using Microsoft.AspNetCore.Authorization;
@@ -20,12 +21,22 @@ public class AdminCatchChancesController(ByteBaitDbContext db) : ControllerBase
     [HttpGet]
     public async Task<CatchChancesDto> Get(CancellationToken cancellationToken) => CatchChancesDto.From(
         await db.RarityChances.AsNoTracking().ToListAsync(cancellationToken),
-        await db.ZoneMultipliers.AsNoTracking().ToListAsync(cancellationToken));
+        await db.ZoneMultipliers.AsNoTracking().ToListAsync(cancellationToken),
+        await BestBaitScaleAsync(cancellationToken));
 
     // All five rows in one SaveChanges, so they are saved together or not at all
     [HttpPut]
     public async Task<ActionResult<CatchChancesDto>> Update(SaveCatchChancesDto dto, CancellationToken cancellationToken)
     {
+        // The body is already checked here ([ApiController]), so every rarity and zone is there once
+        var bestBaitScale = await BestBaitScaleAsync(cancellationToken);
+        var highest = dto.HighestChance(bestBaitScale);
+        if (highest > 1 + 1e-9)
+        {
+            ModelState.AddModelError("rarities", SaveCatchChancesDto.TooHighMessage(highest, bestBaitScale));
+            return ValidationProblem(ModelState);
+        }
+
         var rarities = await db.RarityChances.ToListAsync(cancellationToken);
         var zones = await db.ZoneMultipliers.ToListAsync(cancellationToken);
 
@@ -55,6 +66,17 @@ public class AdminCatchChancesController(ByteBaitDbContext db) : ControllerBase
                 detail: "Another admin saved the catch chances after you opened them. Open them again to see their change.");
         }
 
-        return CatchChancesDto.From(rarities, zones);
+        return CatchChancesDto.From(rarities, zones, bestBaitScale);
+    }
+
+    // How much the best bait in the shop raises rare and legendary chances, worked out like for a player (Gear).
+    // 1.0 when the shop sells no bait.
+    private async Task<double> BestBaitScaleAsync(CancellationToken cancellationToken)
+    {
+        var bestBait = await db.Equipment
+            .Where(e => e.Type == EquipmentType.Bait)
+            .MaxAsync(e => (int?)e.Power, cancellationToken) ?? 0;
+
+        return new Gear(RodPower: 0, BaitPower: bestBait, LinePower: 0).RarityScale;
     }
 }

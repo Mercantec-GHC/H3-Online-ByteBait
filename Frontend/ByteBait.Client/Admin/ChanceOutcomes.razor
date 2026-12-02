@@ -1,0 +1,36 @@
+@* What a cast in each zone gives: common, rare and legendary in percent. Used on the Balance page with and without bait. *@
+@using System.Globalization
+
+<div class="table-scroll">
+    <table>
+        <caption>@Caption</caption>
+        <thead>
+            <tr>
+                <th scope="col">Zone</th>
+                <th scope="col">Common</th>
+                <th scope="col">Rare</th>
+                <th scope="col">Legendary</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var outcome in Outcomes)
+            {
+                <tr>
+                    <th scope="row">@(char.ToUpperInvariant(outcome.Zone[0]) + outcome.Zone[1..])</th>
+                    <td>@Percent(outcome.Common)</td>
+                    <td>@Percent(outcome.Rare)</td>
+                    <td>@Percent(outcome.Legendary)</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Caption { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public IEnumerable<(string Zone, double Rare, double Legendary, double Common)> Outcomes { get; set; } = [];
+
+    private static string Percent(double percent) => string.Create(CultureInfo.InvariantCulture, $"{percent:0.#} %");
+}
