@@ -156,7 +156,7 @@ erDiagram
 
 **Et kast og en fangst (S2.7, S2.8).** Når spillet sender et kast, vælger serveren fisken og gemmer art, vægt og længde på kastet. Når fighten er slut, gemmes en række i `catches` med `caught` eller `lost`. Der kan kun være én fangst pr. kast.
 
-**Fangstchancer.** Chancen for en sjælden fisk er `base_chance × multiplier`, fx 20 % × 1,5 = 30 % ved et grønt kast. Almindelige fisk har ingen række: deres chance er resten op til 100 %, så chancerne altid giver 100 % tilsammen. API'et afviser chancer, hvor summen af de sjældne chancer gange den største multiplikator bliver over 100 % (`PUT /api/admin/catch-chances`, S3.7), for det kan databasen ikke tjekke på tværs af rækker. Derfor gemmes alle fem rækker samlet.
+**Fangstchancer.** Chancen for en sjælden fisk er `base_chance × multiplier × madding`, fx 20 % × 1,5 = 30 % ved et grønt kast uden madding. Madding fra hub'en ganger med 1 + 0,25 pr. styrke (S3.5). Almindelige fisk har ingen række: deres chance er resten op til 100 %, så chancerne altid giver 100 % tilsammen. API'et afviser chancer, hvor summen af de sjældne chancer gange den største multiplikator gange den bedste madding i `equipment` bliver over 100 % (`PUT /api/admin/catch-chances`, S3.7), for det kan databasen ikke tjekke på tværs af rækker. Derfor gemmes alle fem rækker samlet. Med startværdierne er det 25 % × 1,5 × 1,75 = 66 %.
 
 **Admin-panelets versioner.** `fish_species`, `rarity_chances`, `zone_multipliers`, `equipment` og `levels` bruger PostgreSQL's systemkolonne `xmin` som version, så en admin ikke overskriver en andens ændring. Det er ikke en kolonne i tabellerne, og migrationerne `SpeciesVersion` og `BalanceVersions` ændrer ingen tabeller.
 

@@ -128,17 +128,39 @@ public sealed class AdminBalanceEndpointTests : IClassFixture<ApiFactory>, IAsyn
         }
     }
 
-    // The data model's rule: common fish get what is left, so rare + legendary in the best zone can't pass 100 %
+    // The data model's rule: common fish get what is left, so rare + legendary in the best zone
+    // with the best bait can't pass 100 %. The shop's best bait has power 3: 1 + 0.25 x 3 = x1.75.
+    [PostgresFact]
+    public async Task Catch_chances_tell_how_much_the_best_bait_raises_them()
+    {
+        var chances = await Admin.GetFromJsonAsync<JsonElement>("/api/admin/catch-chances");
+
+        Assert.Equal(1.75, chances.GetProperty("bestBaitScale").GetDouble());
+    }
+
     [PostgresFact]
     public async Task Chances_over_100_percent_in_the_best_zone_return_400()
     {
         var opened = await Admin.GetFromJsonAsync<JsonElement>("/api/admin/catch-chances");
 
-        // (0.5 + 0.05) x 2 = 110 %
+        // (0.5 + 0.05) x 2 x 1.75 = 192.5 %
         var response = await Admin.PutAsJsonAsync("/api/admin/catch-chances", Chances(opened, rare: 0.5, green: 2));
 
         var problem = await AssertValidationProblem(response, "rarities");
-        Assert.Contains("110%", problem.GetProperty("errors").GetProperty("rarities")[0].GetString());
+        Assert.Contains("192.5%", problem.GetProperty("errors").GetProperty("rarities")[0].GetString());
+    }
+
+    // Without bait this would be fine, but a player with the best bait would get no common fish at all
+    [PostgresFact]
+    public async Task Chances_that_only_pass_100_percent_with_the_best_bait_return_400()
+    {
+        var opened = await Admin.GetFromJsonAsync<JsonElement>("/api/admin/catch-chances");
+
+        // (0.4 + 0.05) x 1.5 = 67.5 % without bait, x 1.75 = 118.1 % with the best bait
+        var response = await Admin.PutAsJsonAsync("/api/admin/catch-chances", Chances(opened, rare: 0.4));
+
+        var problem = await AssertValidationProblem(response, "rarities");
+        Assert.Contains("118.1%", problem.GetProperty("errors").GetProperty("rarities")[0].GetString());
     }
 
     [PostgresFact]
