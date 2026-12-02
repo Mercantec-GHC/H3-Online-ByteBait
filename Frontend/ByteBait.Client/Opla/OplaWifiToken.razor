@@ -1,0 +1,140 @@
+@* The token the player's Oplà uses on WiFi (S3.9). The player makes it here and puts it in arduino_secrets.h.
+   The token is shown once, right after it is made: the server keeps only its hash.
+   The WiFi connection itself (the game's WebSocket and the firmware) is part of #38. *@
+@inject OplaWifiClient WifiApi
+@inject NavigationManager Navigation
+
+<details class="opla-wifi">
+    <summary>Oplà over WiFi</summary>
+
+    @if (loadFailed)
+    {
+        <div class="admin-load-error" role="alert">
+            <p class="account-error">Couldn't load the WiFi status.</p>
+            <button type="button" @onclick="LoadAsync" disabled="@sending">Try again</button>
+        </div>
+    }
+    else if (status is null)
+    {
+        <p>Loading…</p>
+    }
+    else
+    {
+        <p role="status">
+            @if (!status.HasToken)
+            {
+                <span>You have no WiFi token. Make one to let your Oplà connect over WiFi.</span>
+            }
+            else
+            {
+                <span>Token made @status.CreatedAt?.ToLocalTime().ToString("g"). Your Oplà is <strong>@(status.Connected ? "connected" : "not connected")</strong> over WiFi.</span>
+            }
+        </p>
+
+        @if (error is not null)
+        {
+            <p class="account-error" role="alert">@error.Message</p>
+        }
+
+        @if (newToken is not null)
+        {
+            <p>
+                Put these lines in <code>arduino_secrets.h</code> beside <code>bytebait.ino</code> and upload the sketch.
+                <strong>The token is only shown now.</strong> If you lose it, make a new one.
+            </p>
+            <pre class="opla-wifi-secrets">#define SECRET_HOST "@Host"
+#define SECRET_PORT 443
+#define SECRET_OPLA_TOKEN "@newToken.Token"</pre>
+        }
+
+        <div class="meter-controls">
+            @if (confirmReplace)
+            {
+                <span>Your Oplà with the old token will stop working.</span>
+                <button type="button" @onclick="CreateAsync" disabled="@sending">Yes, make a new token</button>
+                <button type="button" @onclick="() => confirmReplace = false" disabled="@sending">Cancel</button>
+            }
+            else
+            {
+                <button type="button" @onclick="AskCreate" disabled="@sending">@(status.HasToken ? "Make a new WiFi token" : "Create WiFi token")</button>
+                @if (status.HasToken)
+                {
+                    <button type="button" @onclick="DeleteAsync" disabled="@sending">Remove token</button>
+                }
+            }
+        </div>
+    }
+</details>
+
+@code {
+    private OplaTokenStatus? status;
+    private OplaToken? newToken;
+    private ApiError? error;
+    private bool loadFailed;
+    private bool sending;
+    private bool confirmReplace;
+
+    private string Host => new Uri(Navigation.BaseUri).Host;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            status = await WifiApi.GetStatusAsync();
+            loadFailed = false;
+        }
+        catch (Exception ex) when (ApiError.IsConnectionError(ex))
+        {
+            loadFailed = true;
+        }
+    }
+
+    // A new token makes the old one stop working, so ask first
+    private async Task AskCreate()
+    {
+        if (status is { HasToken: true })
+        {
+            confirmReplace = true;
+            return;
+        }
+
+        await CreateAsync();
+    }
+
+    private async Task CreateAsync()
+    {
+        sending = true;
+        error = null;
+        try
+        {
+            (newToken, error) = await WifiApi.CreateAsync();
+            confirmReplace = false;
+            await LoadAsync();
+        }
+        finally
+        {
+            sending = false;
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        sending = true;
+        try
+        {
+            error = await WifiApi.DeleteAsync();
+            if (error is null)
+            {
+                newToken = null;
+            }
+
+            await LoadAsync();
+        }
+        finally
+        {
+            sending = false;
+        }
+    }
+}

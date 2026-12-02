@@ -11,6 +11,12 @@ public class Player : IdentityUser<Guid>
     // Set when the player shares the aquarium, used in the link others can open
     public string? AquariumShareCode { get; set; }
 
+    // SHA-256 (hex) of the token the player's Oplà uses on WiFi (S3.9). The token itself is only shown once.
+    public string? OplaTokenHash { get; set; }
+
+    // When the token was made, UTC. Null when the player has no token.
+    public DateTime? OplaTokenCreatedAt { get; set; }
+
     // Set by the database, UTC
     public DateTime CreatedAt { get; set; }
 

@@ -1,9 +1,10 @@
-// The JSON the client reads and writes for accounts and the admin panel.
+// The JSON the client reads and writes for accounts, the admin panel and the Oplà on WiFi.
 // Generated at build time, so it still works in the trimmed WebAssembly client.
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ByteBait.Client.Accounts;
 using ByteBait.Client.Admin;
+using ByteBait.Client.Opla;
 
 namespace ByteBait.Client.Api;
 
@@ -26,4 +27,6 @@ internal sealed record AntiforgeryTokenResponse(string Token);
 [JsonSerializable(typeof(EquipmentPriceRequest))]
 [JsonSerializable(typeof(List<AdminLevel>))]
 [JsonSerializable(typeof(RequiredFishRequest))]
+[JsonSerializable(typeof(OplaTokenStatus))]
+[JsonSerializable(typeof(OplaToken))]
 internal partial class ApiJsonContext : JsonSerializerContext { }

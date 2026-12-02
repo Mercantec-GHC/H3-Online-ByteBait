@@ -1,6 +1,7 @@
 using ByteBait.Api.Diagnostics;
 using ByteBait.Api.Game;
 using ByteBait.Api.Hosting;
+using ByteBait.Api.Opla;
 using ByteBait.Api.Players;
 using ByteBait.Api.Weather;
 using ByteBait.Data;
@@ -41,6 +42,9 @@ builder.Services.AddSingleton<WeatherService>();
 // Picks the fish for a cast on the server (S2.8). Random.Shared is safe to use from several requests at once.
 builder.Services.AddSingleton(new FishPicker(Random.Shared));
 builder.Services.AddSingleton(TimeProvider.System);
+
+// Sends lines between a player's Oplà on WiFi and the player's browser (S3.9). In memory, so one instance only.
+builder.Services.AddSingleton<OplaRelay>();
 
 // On Dokploy, Traefik passes the request on to the container. The X-Forwarded headers tell the API
 // the client IP and the scheme Traefik saw (CloudflareScheme corrects the scheme afterwards).
@@ -84,7 +88,12 @@ app.UseCookiePolicy();
 app.UseAuthentication();
 app.UseAuthorization();
 
+// The Oplà and the game on WiFi (S3.9). The server pings every 15 seconds, so Cloudflare's 100 second idle limit
+// never closes a quiet connection.
+app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(15) });
+
 app.MapControllers();
+app.MapOplaSockets();
 
 if (app.Environment.IsDevelopment() || app.Environment.IsStaging())
 {

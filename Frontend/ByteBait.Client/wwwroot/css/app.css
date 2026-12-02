@@ -336,3 +336,21 @@ code {
     text-decoration: line-through;
     opacity: 0.7;
 }
+
+/* The Oplà's WiFi token (S3.9) */
+.opla-wifi {
+    margin-top: 1.5rem;
+}
+
+.opla-wifi summary {
+    cursor: pointer;
+    font-weight: bold;
+}
+
+/* The token is long: let it wrap instead of making the page scroll sideways */
+.opla-wifi-secrets {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    padding: 0.5rem;
+    background: #f4f4f4;
+}
