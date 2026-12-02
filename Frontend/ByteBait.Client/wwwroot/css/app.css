@@ -194,13 +194,16 @@ code {
     margin-bottom: 1rem;
 }
 
-.admin-page table {
+.admin-page table,
+.hub-page table {
     border-collapse: collapse;
     width: 100%;
 }
 
 .admin-page th,
-.admin-page td {
+.admin-page td,
+.hub-page th,
+.hub-page td {
     border-bottom: 1px solid #ddd;
     padding: 0.3rem 0.6rem;
     text-align: left;
@@ -246,7 +249,8 @@ code {
     white-space: nowrap;
 }
 
-.admin-page :focus-visible {
+.admin-page :focus-visible,
+.hub-page :focus-visible {
     outline: 3px solid #006b3c;
     outline-offset: 2px;
 }
@@ -335,4 +339,18 @@ code {
 .calibration-steps li.done {
     text-decoration: line-through;
     opacity: 0.7;
+}
+
+/* The hub (S3.5). The tables and focus outline are shared with the admin panel above. */
+.hub-page {
+    max-width: 60rem;
+    padding: 1.5rem;
+}
+
+.hub-money {
+    font-size: 1.25rem;
+}
+
+.hub-page section {
+    margin-bottom: 1.5rem;
 }

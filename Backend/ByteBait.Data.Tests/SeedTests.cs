@@ -53,9 +53,11 @@ public class SeedTests
     }
 
     [Fact]
-    public void Shop_sells_one_of_each_equipment_type()
+    public void Shop_sells_each_equipment_type_in_power_1_2_and_3()
     {
-        Assert.Equal(Enum.GetValues<EquipmentType>(), EquipmentSeed.All.Select(e => e.Type).Order());
+        var tiers = EquipmentSeed.All.GroupBy(e => e.Type).ToDictionary(g => g.Key, g => g.Select(e => e.Power).Order());
+        Assert.Equal(Enum.GetValues<EquipmentType>(), tiers.Keys.Order());
+        Assert.All(tiers.Values, powers => Assert.Equal([1, 2, 3], powers));
         Assert.All(EquipmentSeed.All, e => Assert.True(e.Price > 0 && e.Power > 0));
     }
 
