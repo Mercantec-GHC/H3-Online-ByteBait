@@ -106,6 +106,7 @@ void motionStopFight() {
   // Release HOLD before resetting the fight state.
   if (holding) {
     protocolSendHold(false);
+    lastHoldSent = millis();
   }
   fight = false;
   resetMotionState();
