@@ -729,6 +729,53 @@ En ændring gælder kun nye kast. Fanget fisk beholder deres vægt og længde, o
 |--------|-----|-------------|
 | `GET` | `/api/admin/stats/catches` | Antal fangster pr. art og bane |
 
+## Oplà over WiFi (S3.9 – backend lavet)
+
+Backend-delen af #38. Oplà'en og spillet i browseren holder hver en WebSocket åben til serveren, og serveren sender protokollinjerne ([protocol.md](protocol.md)) uændret videre mellem dem. Serveren læser ikke spillets beskeder. Firmwaren og spillets WiFi-forbindelse laves i #38 (Abdi @AssisDk).
+
+<!-- BESLUTNING | af: @Bmantaz | berører: S3.9 (#38) | ejer: @AssisDk -->
+> [!NOTE]
+> **BESLUTNING fra Bjarke (@Bmantaz).** Påvirker S3.9 (#38, Abdi @AssisDk).
+> Oplà'en finder sin spiller med et token, som spilleren laver i spillet og lægger i `arduino_secrets.h`. Forbindelsen er WebSocket (WSS) både fra Oplà'en og fra browseren.
+
+### Token
+
+| Metode | URL | Beskrivelse |
+|--------|-----|-------------|
+| `GET` | `/api/account/opla-token` | `{ "hasToken": true, "createdAt": "...", "connected": false }`. `connected` er `true`, når spillerens Oplà er forbundet over WiFi |
+| `POST` | `/api/account/opla-token` | Laver et nyt token: `201` med `{ "token": "<32 tegn>", "createdAt": "..." }`. Tokenet vises kun her. Det gamle holder op med at virke, og en Oplà forbundet med det afbrydes |
+| `DELETE` | `/api/account/opla-token` | Fjerner tokenet (`204`), og en forbundet Oplà afbrydes |
+
+Kræver login, og `POST`/`DELETE` kræver antiforgery-token. Tokenet er 32 tegn base64url (`A-Z`, `a-z`, `0-9`, `-`, `_`). Serveren gemmer kun SHA-256 af det. I spillet ligger det under "Oplà over WiFi" på spilsiden, som også viser linjerne til `arduino_secrets.h`:
+
+```c
+#define SECRET_HOST "bytebait-test.mercantec.tech"
+#define SECRET_PORT 443
+#define SECRET_OPLA_TOKEN "<tokenet>"
+```
+
+### Oplà'ens WebSocket: `wss://<host>/api/opla/ws`
+
+Oplà'en viser, hvilken spiller den tilhører, på én af to måder:
+1. Headeren `Authorization: Bearer <token>` i WebSocket-handshaket. Forkert token giver `401`, før forbindelsen åbnes.
+2. Kan biblioteket ikke sende den header: første besked efter forbindelsen er `AUTH:<token>`, inden for 5 sek. Forkert token eller ingen besked lukker forbindelsen (`1008`).
+
+Tokenet må aldrig stå i URL'en, hvor proxyer logger det.
+
+### Spillets WebSocket: `wss://<host>/api/opla/browser/ws`
+
+Kræver login (login-cookien sendes automatisk) og at siden er fra samme site (`Origin`), ellers `401`/`403`.
+
+### Regler for begge WebSockets
+
+- Én tekstbesked = én protokollinje. `\r\n` til sidst fjernes. Linjer, der ikke er 1–32 printbare ASCII-tegn, smides væk.
+- En besked over 64 bytes eller en binær besked lukker forbindelsen. Over 50 linjer pr. sekund lukker den også.
+- Én Oplà og én browser pr. spiller. En ny forbindelse erstatter den gamle (genforbindelse eller en ny fane), og den gamle lukkes (`1008`).
+- **Fra serveren til browseren:** `LINK:UP`, når spillerens Oplà er forbundet, og `LINK:DOWN`, når den ikke er. Det sendes, så snart browseren forbinder, og hver gang Oplà'en kommer eller går.
+- En linje til en side, der ikke er forbundet, smides væk, ligesom over USB med en Oplà, der ikke sidder i.
+- Serveren sender en WebSocket-ping hvert 15. sek., så Cloudflare ikke lukker en stille forbindelse. Spillets `PING`/`PONG` (protokollen afsnit 4) virker som over USB.
+- Forbindelserne ligger i API'ets hukommelse, så API'et skal køre som én instans (det gør det på Dokploy).
+
 ## WiFi-kasteprøve til #4
 
 I Development og Staging åbner `GET /api/test/wifi-throw` en testside med et nyt
