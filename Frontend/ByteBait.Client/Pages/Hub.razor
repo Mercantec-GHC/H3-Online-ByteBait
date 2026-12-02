@@ -1,0 +1,260 @@
+@* The hub (S3.5): sell caught fish and buy a better rod, bait and line.
+   Plain buttons and checkboxes, so everything works with the keyboard (Tab, Space, Enter) as well as the mouse. *@
+@page "/hub"
+@attribute [Authorize]
+@using System.Globalization
+@inject HubClient HubApi
+
+<PageTitle>Hub | ByteBait</PageTitle>
+
+<main class="hub-page">
+    <h1>Hub</h1>
+
+    @if (loadFailed)
+    {
+        <div class="admin-load-error" role="alert">
+            <p class="account-error">
+                @(hub is null ? "Couldn't load the hub." : "Couldn't load the latest hub, so what you see may be out of date.")
+            </p>
+            <button type="button" @onclick="LoadAsync" disabled="@sending">Try again</button>
+        </div>
+    }
+
+    @if (hub is null)
+    {
+        @if (!loadFailed)
+        {
+            <p>Loading the hub…</p>
+        }
+    }
+    else
+    {
+        <p class="hub-money">Money: <strong>@hub.Money</strong></p>
+
+        <div role="status">
+            @if (message is not null)
+            {
+                <p>@message</p>
+            }
+        </div>
+
+        @if (error is not null)
+        {
+            <p class="account-error" role="alert">@error.Message</p>
+        }
+
+        <section aria-labelledby="fish-heading">
+            <h2 id="fish-heading">Your fish</h2>
+
+            @if (hub.Fish.Count == 0)
+            {
+                <p>No fish to sell. Go fishing and come back with your catch.</p>
+            }
+            else
+            {
+                <div class="table-scroll">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th scope="col">
+                                    <input type="checkbox" id="select-all" checked="@AllSelected" @onchange="ToggleAll"
+                                           aria-label="Select all fish" disabled="@sending" />
+                                </th>
+                                <th scope="col">Fish</th>
+                                <th scope="col">Rarity</th>
+                                <th scope="col">Weight</th>
+                                <th scope="col">Length</th>
+                                <th scope="col">Lane</th>
+                                <th scope="col">Price</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var fish in hub.Fish)
+                            {
+                                <tr>
+                                    <td>
+                                        <input type="checkbox" id="fish-@fish.CatchId" checked="@selected.Contains(fish.CatchId)"
+                                               @onchange="() => Toggle(fish.CatchId)" disabled="@sending" />
+                                    </td>
+                                    <td><label for="fish-@fish.CatchId">@fish.Name</label></td>
+                                    <td>@fish.Rarity</td>
+                                    <td>@Format(fish.WeightKg) kg</td>
+                                    <td>@Format(fish.LengthCm) cm</td>
+                                    <td>@fish.LaneNumber</td>
+                                    <td>@fish.Price</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <button type="button" @onclick="SellAsync" disabled="@(sending || selected.Count == 0)">
+                    @(selected.Count == 0 ? "Choose fish to sell" : $"Sell {selected.Count} fish for {SelectedValue}")
+                </button>
+            }
+        </section>
+
+        <section aria-labelledby="shop-heading">
+            <h2 id="shop-heading">Shop</h2>
+            <p>
+                You fish with rod @hub.Gear.RodPower, bait @hub.Gear.BaitPower and line @hub.Gear.LinePower.
+                A better rod gives bigger fish, better bait more rare fish, and a better line makes the fight easier.
+                The best item of each type is the one you use.
+            </p>
+
+            <div class="table-scroll">
+                <table>
+                    <thead>
+                        <tr>
+                            <th scope="col">Type</th>
+                            <th scope="col">Name</th>
+                            <th scope="col">Power</th>
+                            <th scope="col">Price</th>
+                            <th scope="col"><span class="visually-hidden">Buy</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in hub.Equipment)
+                        {
+                            <tr>
+                                <td>@TypeName(item.Type)</td>
+                                <td>@item.Name</td>
+                                <td>@item.Power</td>
+                                <td>@item.Price</td>
+                                <td>
+                                    @if (item.InUse)
+                                    {
+                                        <span>In use</span>
+                                    }
+                                    else if (item.Owned)
+                                    {
+                                        <span>Owned</span>
+                                    }
+                                    else
+                                    {
+                                        <button type="button" @onclick="() => BuyAsync(item)"
+                                                disabled="@(sending || item.Price > hub.Money)"
+                                                aria-label="Buy @item.Name for @item.Price">
+                                            @(item.Price > hub.Money ? "Not enough money" : "Buy")
+                                        </button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <a href="/game">Back to the game</a>
+    }
+</main>
+
+@code {
+    private HubState? hub;
+    private readonly HashSet<int> selected = [];
+    private bool loadFailed;
+    private bool sending;
+    private string? message;
+    private ApiError? error;
+
+    private bool AllSelected => hub is { Fish.Count: > 0 } && hub.Fish.All(f => selected.Contains(f.CatchId));
+
+    private int SelectedValue => hub?.Fish.Where(f => selected.Contains(f.CatchId)).Sum(f => f.Price) ?? 0;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        sending = true;
+        try
+        {
+            Show(await HubApi.GetAsync());
+            loadFailed = false;
+        }
+        catch (Exception ex) when (ApiError.IsConnectionError(ex))
+        {
+            loadFailed = true;
+        }
+        finally
+        {
+            sending = false;
+        }
+    }
+
+    private void Toggle(int catchId)
+    {
+        if (!selected.Remove(catchId))
+        {
+            selected.Add(catchId);
+        }
+    }
+
+    private void ToggleAll()
+    {
+        if (AllSelected)
+        {
+            selected.Clear();
+        }
+        else
+        {
+            selected.UnionWith(hub!.Fish.Select(f => f.CatchId));
+        }
+    }
+
+    private async Task SellAsync()
+    {
+        var count = selected.Count;
+        var value = SelectedValue;
+        await SendAsync(() => HubApi.SellAsync(selected), $"Sold {count} fish for {value}.");
+    }
+
+    private Task BuyAsync(HubEquipment item) =>
+        SendAsync(() => HubApi.BuyAsync(item.Id), $"Bought {item.Name}.");
+
+    // On an error the hub is loaded again, since the money or the fish may have changed meanwhile (e.g. in another tab)
+    private async Task SendAsync(Func<Task<(HubState? Hub, ApiError? Error)>> call, string done)
+    {
+        sending = true;
+        message = null;
+        error = null;
+        try
+        {
+            var (result, failure) = await call();
+            if (result is not null)
+            {
+                Show(result);
+                message = done;
+                return;
+            }
+
+            error = failure;
+        }
+        finally
+        {
+            sending = false;
+        }
+
+        if (!ReferenceEquals(error, ApiError.NoConnection))
+        {
+            await LoadAsync();
+        }
+    }
+
+    // Keeps only the selected fish that are still there
+    private void Show(HubState state)
+    {
+        hub = state;
+        selected.IntersectWith(state.Fish.Select(f => f.CatchId));
+    }
+
+    private static string Format(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+
+    private static string TypeName(string type) => type switch
+    {
+        "rod" => "Rod",
+        "bait" => "Bait",
+        "line" => "Line",
+        _ => type,
+    };
+}

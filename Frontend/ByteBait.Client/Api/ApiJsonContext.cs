@@ -1,9 +1,10 @@
-// The JSON the client reads and writes for accounts and the admin panel.
+// The JSON the client reads and writes for accounts, the admin panel and the hub.
 // Generated at build time, so it still works in the trimmed WebAssembly client.
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ByteBait.Client.Accounts;
 using ByteBait.Client.Admin;
+using ByteBait.Client.Hub;
 
 namespace ByteBait.Client.Api;
 
@@ -21,4 +22,7 @@ internal sealed record AntiforgeryTokenResponse(string Token);
 [JsonSerializable(typeof(Species))]
 [JsonSerializable(typeof(List<AdminLane>))]
 [JsonSerializable(typeof(SpeciesForm))]
+[JsonSerializable(typeof(HubState))]
+[JsonSerializable(typeof(SellRequest))]
+[JsonSerializable(typeof(BuyRequest))]
 internal partial class ApiJsonContext : JsonSerializerContext { }

@@ -224,6 +224,54 @@ namespace ByteBait.Data.Migrations
                             Power = 1,
                             Price = 150,
                             Type = "line"
+                        },
+                        new
+                        {
+                            Id = 4,
+                            Name = "Boat Rod",
+                            Power = 2,
+                            Price = 700,
+                            Type = "rod"
+                        },
+                        new
+                        {
+                            Id = 5,
+                            Name = "Shrimp",
+                            Power = 2,
+                            Price = 250,
+                            Type = "bait"
+                        },
+                        new
+                        {
+                            Id = 6,
+                            Name = "Fluorocarbon Line",
+                            Power = 2,
+                            Price = 500,
+                            Type = "line"
+                        },
+                        new
+                        {
+                            Id = 7,
+                            Name = "Big Game Rod",
+                            Power = 3,
+                            Price = 1600,
+                            Type = "rod"
+                        },
+                        new
+                        {
+                            Id = 8,
+                            Name = "Live Bait",
+                            Power = 3,
+                            Price = 700,
+                            Type = "bait"
+                        },
+                        new
+                        {
+                            Id = 9,
+                            Name = "Steel Leader",
+                            Power = 3,
+                            Price = 1200,
+                            Type = "line"
                         });
                 });
 
