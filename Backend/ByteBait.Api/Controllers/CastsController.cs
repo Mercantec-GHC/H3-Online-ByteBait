@@ -62,6 +62,15 @@ public class CastsController(
                 return ValidationProblem(ModelState);
             }
 
+            // A level the player hasn't unlocked yet can't be fished on (S3.2). A cast without a level always can.
+            if (await Progression.IsUnlockedAsync(db, player.Id, level.Id, cancellationToken) != true)
+            {
+                return Problem(
+                    statusCode: StatusCodes.Status409Conflict,
+                    title: Progression.LockedTitle,
+                    detail: Progression.LockedDetail(level.Id));
+            }
+
             cast.LevelId = level.Id;
             weatherEffects ??= WeatherEffects.None;
             gear = await PlayerGear.LoadAsync(db, player.Id, cancellationToken);
