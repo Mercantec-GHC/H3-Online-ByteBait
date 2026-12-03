@@ -9,6 +9,7 @@ const realDatabase = process.env.BYTEBAIT_TEST_CAST_DATABASE === "1";
 const port = Number(process.env.BYTEBAIT_TEST_PORT ?? (realDatabase ? 7172 : 5173));
 const gameUrl = `${realDatabase ? "https" : "http"}://localhost:${port}/game`;
 const castUrl = new URL("/api/casts", gameUrl).href;
+const catchUrl = new URL("/api/catches", gameUrl).href;
 const tokenUrl = new URL("/api/account/antiforgery", gameUrl).href;
 const meUrl = new URL("/api/account/me", gameUrl).href;
 
@@ -20,6 +21,16 @@ async function openGame(t, query = "", connect = true, failedMeChecks = 0) {
     const page = await browser.newPage({ ignoreHTTPSErrors: realDatabase });
     page.setDefaultTimeout(8000);
     const errors = [];
+    const catchRequests = [];
+    const expectedCatches = [];
+    const expectCatch = (castId, result) => expectedCatches.push({ castId, result });
+    page.on("request", request => {
+        if (request.url() === catchUrl) {
+            assert.equal(request.method(), "POST");
+            catchRequests.push(request.postDataJSON());
+        }
+    });
+    t.after(() => assert.deepEqual(catchRequests, expectedCatches));
     page.on("pageerror", error => errors.push(error.message));
     page.on("console", message => {
         if (message.type() === "error" && message.text().includes("Unhandled exception")) errors.push(message.text());
@@ -97,12 +108,13 @@ async function openGame(t, query = "", connect = true, failedMeChecks = 0) {
     };
     const hook = () => page.evaluate(() => window.feedUsb("HOOK\n"));
     const leds = () => page.evaluate(() => window.usbWrites.filter(line => line.startsWith("LED:")));
+    const feedback = () => page.evaluate(() => window.usbWrites.filter(line => /^(LED|BUZZ):/.test(line)));
     const signal = () => page.locator("canvas").getAttribute("aria-label");
     const setHidden = hidden => page.evaluate(value => {
         Object.defineProperty(document, "hidden", { configurable: true, value });
         document.dispatchEvent(new Event("visibilitychange"));
     }, hidden);
-    return { page, click, feed, visible, receipt, calibrate, hook, leds, signal, setHidden, anonymousToken };
+    return { page, click, feed, visible, receipt, calibrate, hook, leds, feedback, signal, setHidden, anonymousToken, expectCatch };
 }
 
 // An expired login sends the player to /login, with the level they were on as the way back
@@ -115,6 +127,17 @@ async function expectLoginPage(game, query) {
     assert.equal(page.url(), login.href);
     await page.getByRole("heading", { name: "Sign in", exact: true }).waitFor();
     await page.getByRole("button", { name: "Sign in", exact: true }).waitFor();
+}
+
+async function signInAgain(game, query) {
+    const { page } = game;
+    await page.route(new URL("/api/account/login", gameUrl).href, route =>
+        route.fulfill({ json: { id: randomUUID(), userName: "tester", roles: [], money: 0 } }));
+    await page.getByLabel("Username").fill("tester");
+    await page.getByLabel("Password").fill("password123");
+    await game.click("Sign in");
+    await game.receipt("USB disconnected.");
+    assert.equal(page.url(), gameUrl + query);
 }
 
 // Hold each request until the test chooses its outcome, including out-of-order replies.
@@ -130,6 +153,11 @@ async function interceptCasts(game) {
         assert.equal(route.request().headers()["x-xsrf-token"], "test-token-" + tokenCount);
         requests.push(route.request());
         lastRoute = route;
+    });
+    await game.page.route(catchUrl, route => {
+        assert.equal(route.request().headers()["x-xsrf-token"], "test-token-" + tokenCount);
+        const { castId, result } = route.request().postDataJSON();
+        return route.fulfill({ status: 201, json: catchReceipt(castId, result, 1) });
     });
     const send = async strength => {
         const previous = requests.length;
@@ -147,15 +175,19 @@ async function interceptCasts(game) {
 async function watchFishingOutcomes(page) {
     await page.evaluate(() => {
         window.fishingOutcomes = [];
+        let previousPhase;
         const prototype = DotNet.DotNetObject.prototype;
         const invoke = prototype.invokeMethodAsync;
         prototype.invokeMethodAsync = async function (method, ...args) {
             const result = await invoke.call(this, method, ...args);
             if (method === "OnGameState") {
-                const [, outcome, cast] = args;
-                if (["scared", "escaped", "hooked"].includes(outcome)) {
+                const [phase, outcome, cast] = args;
+                if (phase === "fighting" && previousPhase !== phase) {
+                    window.fishingOutcomes.push({ outcome: "hooked", cast });
+                } else if (["scared", "escaped", "hooked", "caught", "lost"].includes(outcome)) {
                     window.fishingOutcomes.push({ outcome, cast });
                 }
+                previousPhase = phase;
             }
             return result;
         };
@@ -182,9 +214,195 @@ async function saveLevelCast(game, send, receipt) {
     await game.receipt("Cast saved.");
 }
 
-test("three Nordborg level casts on one port scare, lose and hook exactly one fish each", async t => {
+async function finishLevelFight(game, result) {
+    await game.page.clock.runFor(5050);
+    await game.page.evaluate(direction => window.feedUsb("HOOK\n" + ("TILT:" + direction + "\n").repeat(6)), result === "caught" ? "R" : "L");
+    await game.receipt(result === "caught" ? "Fish caught" : "Fish lost");
+}
+
+// Each fight uses the real game and USB reader. Its catch POST waits for the test's reply.
+async function openFightSaves(t) {
     const game = await openGame(t, "?levelId=1");
-    const { page, visible, leds } = game;
+    const { page } = game;
+    const { send } = await interceptCasts(game);
+    const pending = [];
+    await page.route(catchUrl, route => { pending.push(route); });
+    async function waitForPost(count) {
+        const deadline = Date.now() + 8000;
+        while (pending.length < count && Date.now() < deadline) await page.clock.runFor(1);
+        assert.equal(pending.length, count, await page.locator("body").innerText());
+        return pending[count - 1];
+    }
+    await game.calibrate();
+    await page.evaluate(() => { window.echoPings = true; });
+    async function finish(castId, result) {
+        await saveLevelCast(game, send, { id: castId, levelId: 1, fish: firstFish });
+        game.expectCatch(castId, result);
+        await finishLevelFight(game, result);
+    }
+    return { game, page, pending, waitForPost, finish };
+}
+
+test("completed level fights save in order while the player recasts, and only matching receipts update progress", async t => {
+    const { game, page, pending, waitForPost, finish } = await openFightSaves(t);
+    await finish(87, "caught");
+    await waitForPost(1);
+    assert.equal(pending[0].request().headers()["x-xsrf-token"], "test-token-2");
+    await game.click("Cast again");
+    await game.visible("Meter running.");
+    await page.clock.runFor(320);
+    await finish(93, "lost");
+    assert.equal(pending.length, 1, "the second result waits for the first receipt");
+    assert.equal(await page.getByText(/Level progress:/).count(), 0);
+    await pending[0].fulfill({ status: 201, json: catchReceipt(87, "caught", 3) });
+    await game.receipt("Level progress: 3 / 5");
+    await waitForPost(2);
+    assert.equal(pending[1].request().headers()["x-xsrf-token"], "test-token-4");
+    await pending[1].fulfill({ status: 201, json: catchReceipt(87, "lost", 4) });
+    await game.receipt("Catch save could not be confirmed.");
+    await game.visible("Level progress: 3 / 5");
+
+    await game.click("Cast again");
+    await game.visible("Meter running.");
+    await page.clock.runFor(320);
+    await finish(104, "caught");
+    await waitForPost(3);
+    await pending[2].fulfill({ status: 201, contentType: "application/json; charset=invalid-catch-charset",
+        body: JSON.stringify(catchReceipt(104, "caught", 4)) });
+    await game.receipt("Catch save could not be confirmed.");
+    await game.visible("Level progress: 3 / 5");
+    await game.click("Cast again");
+    await game.visible("Meter running.");
+    await page.clock.runFor(320);
+    await finish(109, "lost");
+    await waitForPost(4);
+    await page.evaluate(() => Blazor.navigateTo("/game?levelId=2"));
+    await game.receipt("Level 2");
+    const lateReply = page.waitForResponse(catchUrl);
+    await pending[3].fulfill({ status: 201, json: catchReceipt(109, "lost", 3) });
+    await (await lateReply).finished();
+    await page.clock.runFor(100);
+    await game.visible("USB disconnected.");
+    await game.visible("Meter ready.");
+    assert.equal(await game.signal(), "Casting meter");
+    assert.equal(await page.getByText(/Catch result saved|could not be confirmed/).count(), 0);
+    assert.equal(await page.getByText(/Level progress:/).count(), 0);
+});
+
+function catchReceipt(castId, result, caughtFish) {
+    return { id: castId + 100, castId, result, resolvedAt: "2026-11-29T10:00:00Z",
+        progress: { levelId: 1, laneId: 1, laneNumber: 1, levelNumber: 1, requiredFish: 5, caughtFish, completed: caughtFish >= 5 } };
+}
+
+test("a finished fight keeps its result while a pending catch is confirmed after unplugging", async t => {
+    const { game, page, waitForPost, finish } = await openFightSaves(t);
+    await finish(129, "caught");
+    const post = await waitForPost(1);
+    await page.evaluate(() => window.unplugUsb());
+    await game.receipt("USB disconnected.");
+    await game.visible("Fish caught");
+    await game.visible("Saving catch result…");
+    assert.equal(await page.getByRole("button", { name: "Cast again" }).isEnabled(), true);
+    await post.fulfill({ status: 201, json: catchReceipt(129, "caught", 3) });
+    await game.receipt("Catch result saved.");
+    await game.visible("Level progress: 3 / 5");
+    const afterUnplug = (await game.feedback()).length;
+    await game.click("Connect USB");
+    await game.receipt("USB connected.");
+    await game.visible("Fish caught");
+    assert.deepEqual((await game.feedback()).slice(afterUnplug), ["LED:OFF"]);
+    await game.click("Cast again");
+    await game.receipt("Meter running.");
+    assert.equal((await game.leds()).at(-1), "LED:RED");
+});
+
+test("a catch 401 returns the player to level one after sign-in without replaying the fight", { skip: realDatabase }, async t => {
+    const { game, page, waitForPost, finish } = await openFightSaves(t);
+    await finish(121, "caught");
+    assert.equal(await page.getByText(/Level progress:/).count(), 0);
+    await (await waitForPost(1)).fulfill({ status: 401, json: {} });
+    await expectLoginPage(game, "?levelId=1");
+    await signInAgain(game, "?levelId=1");
+    await game.visible("Level 1");
+    await game.click("Connect USB");
+    await game.receipt("USB connected.");
+    assert.equal(await page.getByText(/Level progress:/).count(), 0);
+});
+
+test("a catch 409 preserves the local outcome and confirmed count through the next cast", async t => {
+    const { game, page, waitForPost, finish } = await openFightSaves(t);
+    await finish(122, "lost");
+    await (await waitForPost(1)).fulfill({ status: 201, json: catchReceipt(122, "lost", 3) });
+    await game.receipt("Level progress: 3 / 5");
+    await game.click("Cast again");
+    await page.clock.runFor(320);
+    await finish(123, "caught");
+    await (await waitForPost(2)).fulfill({ status: 409, json: {} });
+    await game.receipt("Catch save could not be confirmed.");
+    await game.visible("Fish caught");
+    await game.visible("Level progress: 3 / 5");
+    assert.equal(await page.getByText("The server may already have saved it.").count(), 0);
+    await game.click("Cast again");
+    await game.receipt("The previous fight's save could not be confirmed.");
+    await game.visible("Meter running.");
+    await game.visible("Level progress: 3 / 5");
+});
+
+test("a catch timeout after recasting explains the uncertain save until the next fight finishes", async t => {
+    const { game, page, waitForPost, finish } = await openFightSaves(t);
+    await finish(124, "lost");
+    await waitForPost(1);
+    await game.click("Cast again");
+    await game.receipt("Meter running.");
+    await page.clock.runFor(10010);
+    await game.receipt("The previous fight's save could not be confirmed.");
+    await game.visible("The server may already have saved it.");
+    await game.visible("Meter running.");
+    assert.equal(await page.getByText(/Level progress:/).count(), 0);
+
+    await finish(125, "caught");
+    await game.receipt("Saving catch result…");
+    assert.equal(await page.getByText(/could not be confirmed|may already have saved/).count(), 0);
+    await (await waitForPost(2)).fulfill({ status: 201, json: catchReceipt(125, "caught", 2) });
+    await game.receipt("Catch result saved.");
+    await game.visible("Level progress: 2 / 5");
+});
+
+test("a catch token timeout leaves the fight unconfirmed without posting it", async t => {
+    const game = await openGame(t, "?levelId=1");
+    const { page } = game;
+    const { send } = await interceptCasts(game);
+    await game.calibrate();
+    await page.evaluate(() => { window.echoPings = true; });
+    await saveLevelCast(game, send, { id: 126, levelId: 1, fish: firstFish });
+    await page.route(tokenUrl, () => {}); // Hold the catch token beyond the client's deadline.
+    await finishLevelFight(game, "caught");
+    await page.clock.runFor(10010);
+    await game.receipt("Catch save could not be confirmed.");
+    await game.visible("Fish caught");
+    assert.equal(await page.getByText(/may already have saved|Level progress:/).count(), 0);
+});
+
+test("a late catch conflict cannot replace a newer fight's pending result", async t => {
+    const { game, page, waitForPost, finish } = await openFightSaves(t);
+    await finish(127, "caught");
+    const firstPost = await waitForPost(1);
+    await game.click("Cast again");
+    await page.clock.runFor(320);
+    await finish(128, "lost");
+    await firstPost.fulfill({ status: 409, json: {} });
+    const secondPost = await waitForPost(2);
+    await game.visible("Fish lost");
+    await game.visible("Saving catch result…");
+    assert.equal(await page.getByText(/could not be confirmed|Level progress:/).count(), 0);
+    await secondPost.fulfill({ status: 201, json: catchReceipt(128, "lost", 3) });
+    await game.receipt("Catch result saved.");
+    await game.visible("Level progress: 3 / 5");
+});
+
+test("Nordborg level 1 starts one fight in USB line order and keeps the cast through each local result", async t => {
+    const game = await openGame(t, "?levelId=1");
+    const { page, visible, feedback } = game;
     await visible("Level 1");
     const outcomes = await watchFishingOutcomes(page);
     const apiCalls = [];
@@ -194,24 +412,24 @@ test("three Nordborg level casts on one port scare, lose and hook exactly one fi
     await page.evaluate(() => { window.echoPings = true; });
 
     // Compare all writes from the throw onward so a briefly queued color also fails the test.
-    let fromThrow = (await leds()).length;
+    let fromThrow = (await feedback()).length;
     await saveLevelCast(game, send, { id: 41, levelId: 1, fish: firstFish });
     await page.clock.runFor(3400);
     assert.match(await game.signal(), /Only the red tip/);
     await assertFloatView(page, nordborgWater, nibble);
-    assert.deepEqual((await leds()).slice(fromThrow), ["LED:OFF"]);
+    assert.deepEqual((await feedback()).slice(fromThrow), ["LED:OFF"]);
     await game.hook();
     await game.receipt("Fish scared away");
     await visible("Meter running.");
     assert.deepEqual(await readSceneLayers(page), nordborgMeter);
-    assert.deepEqual((await leds()).slice(fromThrow), ["LED:OFF", "LED:RED"]);
+    assert.deepEqual((await feedback()).slice(fromThrow), ["LED:OFF", "LED:RED"]);
     await page.clock.runFor(320);
 
-    fromThrow = (await leds()).length;
+    fromThrow = (await feedback()).length;
     await saveLevelCast(game, send, { id: 58, levelId: 1, fish: secondFish });
     await page.clock.runFor(5100);
     assert.match(await game.signal(), /Two rings/);
-    assert.deepEqual((await leds()).slice(fromThrow), ["LED:OFF"]);
+    assert.deepEqual((await feedback()).slice(fromThrow), ["LED:OFF"]);
     await page.clock.runFor(1320); // Cross the 6400 ms timeout and allow its next animation frame.
     await visible("Fish escaped");
     await game.hook();
@@ -219,33 +437,350 @@ test("three Nordborg level casts on one port scare, lose and hook exactly one fi
     await visible("Fish escaped");
     await visible("Meter running.");
     assert.deepEqual(await readSceneLayers(page), nordborgMeter);
-    assert.deepEqual((await leds()).slice(fromThrow), ["LED:OFF", "LED:RED"]);
+    assert.deepEqual((await feedback()).slice(fromThrow), ["LED:OFF", "LED:RED"]);
     await page.clock.runFor(320);
 
-    fromThrow = (await leds()).length;
+    fromThrow = (await feedback()).length;
     await saveLevelCast(game, send, { id: 87, levelId: 1, fish: thirdFish });
+    await page.evaluate(() => window.feedUsb("TILT:R\nHOLD:1\nYANK\n"));
     await page.clock.runFor(5100);
     assert.match(await game.signal(), /Two rings/);
-    await game.hook();
-    await game.receipt("Fish hooked");
-    await game.hook();
-    await page.clock.runFor(100);
-    await visible("Fish hooked");
-    await assertFloatView(page, nordborgWater, openWater);
+    await page.evaluate(() => window.feedUsb("TILT:R\nHOOK\n"));
+    await game.receipt("Fight in progress.");
+    await visible("Distance: 50");
+    await visible("Last pull: —");
+    assert.equal(await page.getByRole("button", { name: "Cast again" }).count(), 0);
+    await page.clock.runFor(3000); // Read the instruction, recover from the hook, then pull.
+    await page.evaluate(() => window.feedUsb("TILT:R\n"));
+    await game.receipt("Distance: 40");
+    await visible("Last pull: Right pull");
+    await page.evaluate(() => window.feedUsb("HOOK\n"));
+    await game.receipt("Last pull: Hook");
+    await visible("Distance: 40");
+    assert.deepEqual(await readSceneLayers(page), nordborgWater);
+    await visible("Pull right and lift.");
     await visible("Throws received: 3");
-    assert.deepEqual((await leds()).slice(fromThrow), ["LED:OFF"]);
+    assert.deepEqual((await feedback()).slice(fromThrow), ["LED:OFF"]);
+    await page.clock.runFor(14550); // React more than two seconds after blue first appeared.
+    await visible("Yank now!");
+    assert.deepEqual((await feedback()).slice(fromThrow), ["LED:OFF", "LED:BLUE"]);
+    await page.evaluate(() => window.feedUsb("HOLD:0\nYANK\n"));
+    await game.receipt("Distance: 30");
+    await visible("Last pull: Yank");
+    assert.deepEqual((await feedback()).slice(fromThrow), ["LED:OFF", "LED:BLUE", "LED:OFF"]);
+    await page.evaluate(() => window.feedUsb("HOLD:1\nTILT:L\nTILT:L\nTILT:L\nHOOK\n"));
+    game.expectCatch(87, "caught");
+    await game.receipt("Fish caught");
+    await visible("Last pull: Left pull");
+    await game.receipt("Catch result saved.");
+    await assertFloatView(page, nordborgWater, openWater);
+    assert.equal((await readFightSignal(page)).right, -1);
+    await visible("Choose Cast again to return to the meter.");
+    const caughtFeedback = ["LED:OFF", "LED:BLUE", "LED:OFF", "LED:GREEN"];
+    await page.clock.runFor(1500);
+    assert.deepEqual((await feedback()).slice(fromThrow), caughtFeedback);
+    const landedCast = { castId: 87, levelId: 1, fish: thirdFish };
     assert.deepEqual(await outcomes(), [
         { outcome: "scared", cast: null },
         { outcome: "escaped", cast: null },
-        { outcome: "hooked", cast: { castId: 87, levelId: 1, fish: thirdFish } },
+        { outcome: "hooked", cast: landedCast },
+        { outcome: "caught", cast: landedCast },
     ]);
     assert.doesNotMatch(await page.locator("body").innerText(), /Test perch|Test pike|Test trout|63\.5/);
     await game.click("Cast again");
     await visible("Meter running.");
+    assert.equal(await page.getByText(/^Last pull:/).count(), 0);
     assert.deepEqual(await readSceneLayers(page), nordborgMeter);
-    assert.deepEqual((await leds()).slice(fromThrow), ["LED:OFF", "LED:RED"]);
-    assert.deepEqual(apiCalls, [tokenUrl, castUrl, tokenUrl, castUrl, tokenUrl, castUrl]);
+    assert.deepEqual((await feedback()).slice(fromThrow), [...caughtFeedback, "LED:RED"]);
+    await page.clock.runFor(320);
+    fromThrow = (await feedback()).length;
+    await saveLevelCast(game, send, { id: 93, levelId: 1, fish: secondFish });
+    await page.clock.runFor(5100);
+    await page.evaluate(() => window.feedUsb("HOOK\nTILT:R\n"));
+    await game.receipt("Distance: 40");
+    await page.evaluate(() => window.feedUsb("TILT:L\n".repeat(5)));
+    await game.receipt("Distance: 90");
+    await page.clock.runFor(15600);
+    await page.evaluate(() => window.feedUsb("YANK\n"));
+    await page.clock.runFor(3450); // The missed hold ends the fight without another USB input.
+    await visible("Fish lost");
+    game.expectCatch(93, "lost");
+    await game.receipt("Catch result saved.");
+    assert.equal((await readFightSignal(page)).arrowPixels, 0);
+    await visible("Choose Cast again to return to the meter.");
+    const lostCast = { castId: 93, levelId: 1, fish: secondFish };
+    assert.deepEqual((await outcomes()).slice(4), [
+        { outcome: "hooked", cast: lostCast }, { outcome: "lost", cast: lostCast },
+    ]);
+    await page.evaluate(() => window.feedUsb("YANK\nTILT:R\n"));
+    await game.click("Cast again");
+    await visible("Meter running.");
+    assert.deepEqual((await feedback()).slice(fromThrow), ["LED:OFF", "BUZZ:LOST", "LED:RED"]);
+    assert.deepEqual(apiCalls, [tokenUrl, castUrl, tokenUrl, castUrl, tokenUrl, castUrl, tokenUrl, catchUrl,
+        tokenUrl, castUrl, tokenUrl, catchUrl]);
 });
+
+for (const scenario of ["caught", "lost", "unplugged"]) {
+    test(`a stalled rod writer preserves the fight result before recast or drops it on unplug: ${scenario}`, async t => {
+        const game = await openGame(t, "?levelId=1");
+        const { page, feedback } = game;
+        const { send } = await interceptCasts(game);
+        await game.calibrate();
+        await page.evaluate(() => { window.echoPings = true; });
+        const fromThrow = (await feedback()).length;
+        await saveLevelCast(game, send, { id: 61, levelId: 1, fish: firstFish });
+        await page.clock.runFor(5050);
+        // Put the fish one step from its boundary before the direction changes.
+        await page.evaluate(catching => {
+            window.feedUsb("HOLD:1\nHOOK\n" + (catching ? "TILT:R\n" : "TILT:L\n").repeat(4));
+            window.stallLed = true;
+        }, scenario === "caught");
+        await game.receipt(scenario === "caught" ? "Distance: 10" : "Distance: 90");
+        await page.clock.runFor(15550);
+        await game.visible("Yank now!");
+        assert.deepEqual((await feedback()).slice(fromThrow), ["LED:OFF", "LED:BLUE"]);
+        game.expectCatch(61, scenario === "caught" ? "caught" : "lost");
+        if (scenario === "caught") {
+            await page.evaluate(() => window.feedUsb("HOLD:0\nYANK\nYANK\n"));
+            await game.receipt("Fish caught");
+        } else {
+            await page.clock.runFor(3500);
+            await game.visible("Fish lost");
+        }
+        await game.receipt("Catch result saved.");
+
+        if (scenario === "unplugged") {
+            await page.evaluate(() => { window.unplugUsb(); window.releaseLed(); });
+            await game.receipt("USB disconnected.");
+            await game.visible("Fish lost");
+            await game.click("Connect USB");
+            await game.receipt("USB connected.");
+            await game.visible("Catch result saved.");
+            assert.deepEqual((await feedback()).slice(fromThrow), ["LED:OFF", "LED:BLUE", "LED:OFF"]);
+            await game.click("Cast again");
+            await game.receipt("Meter running.");
+            assert.equal((await feedback()).at(-1), "LED:RED");
+            return;
+        }
+
+        await game.click("Cast again");
+        await game.visible("Meter running.");
+        await page.clock.runFor(550); // The new needle has already reached yellow before the writer drains.
+        assert.deepEqual((await feedback()).slice(fromThrow), ["LED:OFF", "LED:BLUE"]);
+        await page.evaluate(() => window.releaseLed());
+        await page.clock.runFor(32);
+        const result = scenario === "caught" ? ["LED:GREEN"] : ["LED:OFF", "BUZZ:LOST"];
+        assert.deepEqual((await feedback()).slice(fromThrow), ["LED:OFF", "LED:BLUE", ...result, "LED:RED", "LED:YELLOW"]);
+    });
+}
+
+test("level 2 keeps the hooked fish and Cast again until the player recasts", async t => {
+    const game = await openGame(t, "?levelId=2");
+    const { send } = await interceptCasts(game);
+    const hooks = await watchHooks(game.page);
+    await game.calibrate();
+    const fromThrow = (await game.feedback()).length;
+    await saveLevelCast(game, send, { id: 41, levelId: 2, fish: firstFish });
+    await game.page.clock.runFor(5100);
+    await game.page.evaluate(() => window.feedUsb("HOOK\nTILT:R\n"));
+    await game.receipt("Fish hooked");
+    assert.equal(await game.page.getByText("Fight in progress.", { exact: true }).count(), 0);
+    assert.deepEqual(await hooks(), [{ castId: 41, levelId: 2, fish: firstFish }]);
+    assert.deepEqual((await game.feedback()).slice(fromThrow), ["LED:OFF"]);
+    await game.click("Cast again");
+    await game.visible("Meter running.");
+    assert.deepEqual((await game.feedback()).slice(fromThrow), ["LED:OFF", "LED:RED"]);
+});
+
+// Locate bright foam and the blue arrow on the actual 320 x 180 fight canvas.
+async function readFightSignal(page) {
+    return page.locator("#game-canvas").evaluate(canvas => {
+        const { data, width } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+        let left = width, right = -1, top = canvas.height, bottom = -1, arrowPixels = 0;
+        for (let i = 0; i < data.length; i += 4) {
+            const rgb = (data[i] << 16) | (data[i + 1] << 8) | data[i + 2];
+            if (rgb === 0x68c9ff) arrowPixels++;
+            if (rgb !== 0xdef2df) continue;
+            const x = (i / 4) % width, y = Math.floor(i / 4 / width);
+            left = Math.min(left, x);
+            right = Math.max(right, x);
+            top = Math.min(top, y);
+            bottom = Math.max(bottom, y);
+        }
+        return { left, right, top, bottom, arrowPixels };
+    });
+}
+
+for (const [width, height] of [[1280, 720], [390, 844]]) {
+    for (const motion of ["no-preference", "reduce"]) {
+        test(`fight cues on the lake at ${width} x ${height} with motion ${motion}`, async t => {
+            const game = await openGame(t, "?levelId=1");
+            const { page } = game;
+            await page.setViewportSize({ width, height });
+            await page.emulateMedia({ reducedMotion: motion });
+            const { send } = await interceptCasts(game);
+            await game.calibrate();
+            await page.evaluate(() => { window.echoPings = true; });
+            await saveLevelCast(game, send, { id: 41, levelId: 1, fish: firstFish });
+            await page.clock.runFor(5050);
+            const hookedAt = await page.evaluate(() => {
+                window.feedUsb("HOLD:1\nHOOK\n");
+                return performance.now();
+            });
+            await game.receipt("Fight in progress.");
+            const description = page.locator("#meter-description");
+            await description.evaluate(el => el.scrollIntoView({ block: "start" }));
+            assert.equal(await page.locator("canvas").getAttribute("aria-describedby"), "meter-description");
+
+            async function cueAt(ms, instruction) {
+                const now = await page.evaluate(() => performance.now());
+                await page.clock.runFor(hookedAt + ms - now);
+                assert.equal((await description.innerText()).trim(), instruction);
+                const textBox = await description.boundingBox();
+                const canvasBox = await page.locator("canvas").boundingBox();
+                assert.ok(textBox.y + textBox.height <= canvasBox.y);
+                assert.ok(textBox.x >= 0 && canvasBox.x + canvasBox.width <= width);
+                return readFightSignal(page);
+            }
+
+            const left = await cueAt(100, "Pull right and lift.");
+            assert.ok(left.right > 0 && left.right < 160);
+            const turning = await cueAt(5050, "Get ready to pull left.");
+            const turned = await cueAt(5700, "Get ready to pull left.");
+            assert.ok(turning.left > 202 && turning.left <= turning.right);
+            if (motion === "reduce") assert.deepEqual(turned, turning);
+            else assert.ok(turned.right > turning.right);
+            const right = await cueAt(7550, "Pull left and lift.");
+            assert.ok(right.left > 202 && right.left <= right.right);
+            assert.notDeepEqual(right, turned);
+            const splash = await cueAt(12550, "Fish about to flee. Get ready to hold still.");
+            const spread = await cueAt(13150, "Fish about to flee. Get ready to hold still.");
+            assert.ok(splash.left < 159 && splash.right > 159);
+            if (motion === "reduce") assert.deepEqual(spread, splash);
+            else assert.ok(spread.right > splash.right);
+            const fleeing = await cueAt(15050, "Hold the rod still.");
+            assert.notDeepEqual(fleeing, spread);
+            assert.equal(fleeing.arrowPixels, 0);
+            const signal = await cueAt(15550, "Yank now!");
+            assert.ok(signal.arrowPixels > 30);
+            await game.visible("Distance: 50");
+            await page.evaluate(() => window.feedUsb("HOLD:0\nYANK\n"));
+            await game.receipt("Distance: 40");
+            assert.equal((await readFightSignal(page)).arrowPixels, 0);
+            await game.visible("Pull left and lift.");
+            const nextTurn = await cueAt(20700, "Get ready to pull right.");
+            assert.ok(nextTurn.right > 0 && nextTurn.right < 160);
+            await page.evaluate(() => window.unplugUsb());
+            await game.receipt("Cast ended when USB disconnected.");
+            assert.equal((await readFightSignal(page)).right, -1);
+            assert.deepEqual(await readSceneLayers(page), nordborgMeter);
+        });
+    }
+}
+
+// Open a live yank window, with the simulated rod still answering heartbeat probes.
+async function openHeldFight(t) {
+    const game = await openGame(t, "?levelId=1");
+    const { page } = game;
+    const { send } = await interceptCasts(game);
+    await game.calibrate();
+    await page.evaluate(() => { window.echoPings = true; });
+    const thrownAt = await page.evaluate(() => performance.now()); // The test clock is paused until the throw is read.
+    await saveLevelCast(game, send, { id: 201, levelId: 1, fish: firstFish });
+    await page.clock.runFor(5050);
+    await page.evaluate(() => window.feedUsb("HOOK\nHOLD:1\n"));
+    await game.receipt("Fight in progress.");
+    await page.clock.runFor(15550);
+    await game.visible("Yank now!");
+    assert.equal((await game.leds()).at(-1), "LED:BLUE");
+    return { game, page, send, thrownAt };
+}
+
+test("unplugging a held fight clears the hold before the next fish", async t => {
+    const { game, page, send } = await openHeldFight(t);
+    await page.evaluate(() => window.unplugUsb());
+    await game.receipt("USB disconnected.");
+    await game.visible("Cast ended when USB disconnected.");
+    await game.visible("Meter running.");
+    assert.equal(await game.signal(), "Casting meter");
+
+    const afterUnplug = (await game.feedback()).length;
+    await game.click("Connect USB");
+    await game.receipt("USB connected.");
+    await game.receipt("Estimated one-way time: 0.0 ms");
+    await page.clock.runFor(320);
+    await saveLevelCast(game, send, { id: 202, levelId: 1, fish: secondFish });
+    await page.clock.runFor(5050);
+    await game.hook();
+    await game.receipt("Distance: 50");
+    await page.clock.runFor(15600);
+    await game.visible("Hold the rod still.");
+    await page.evaluate(() => window.feedUsb("HOLD:1\n"));
+    await page.clock.runFor(499);
+    await game.visible("Hold the rod still.");
+    assert.doesNotMatch((await game.feedback()).slice(afterUnplug).join(" "), /LED:BLUE|BUZZ:LOST/);
+    await page.clock.runFor(17); // First animation frame after the new hold has lasted 500 ms.
+    await game.visible("Yank now!");
+    assert.equal((await game.leds()).at(-1), "LED:BLUE");
+    await page.evaluate(() => window.feedUsb("YANK\n"));
+    await game.receipt("Distance: 40");
+});
+
+test("switching levels during a held fight releases its rod and canvas", async t => {
+    const { game, page } = await openHeldFight(t);
+    await page.evaluate(() => Blazor.navigateTo("/game?levelId=2"));
+    await game.receipt("Level 2");
+    await game.receipt("USB disconnected.");
+    await game.receipt("Meter ready.");
+    await page.clock.runFor(4000); // The old yank would have expired by now.
+    assert.deepEqual(await readSceneLayers(page), nordborgMeter);
+    assert.equal(await game.signal(), "Casting meter");
+    assert.equal(await page.getByText(/Yank now|Distance:|Level progress:|Fish lost/).count(), 0);
+    await game.click("Connect USB");
+    await game.receipt("USB connected.");
+    await page.evaluate(() => window.feedUsb("TILT:L\nYANK\n"));
+    await page.clock.runFor(32);
+    await game.visible("Meter ready.");
+    assert.equal((await game.feedback()).at(-1), "LED:OFF");
+});
+
+for (const resume of ["before", "at"]) {
+    test(`a hidden fight resumes ${resume} the rod deadline with live USB`, async t => {
+        const { game, page, thrownAt } = await openHeldFight(t);
+        await game.hook(); // A vertical pull can be classified as a hook even during blue.
+        await game.receipt("Last pull: Hook");
+        await game.setHidden(true);
+        assert.equal((await game.leds()).at(-1), "LED:OFF");
+        await page.evaluate(() => window.feedUsb("YANK\n"));
+        // Time in the background exceeds the yank window. Keep PONGs flowing every few seconds.
+        const resumeAt = thrownAt + (resume === "at" ? 60000 : 55000);
+        let remaining = resumeAt - await page.evaluate(() => performance.now());
+        while (remaining > 0) {
+            const step = Math.min(4000, remaining);
+            await page.clock.fastForward(step);
+            remaining -= step;
+        }
+        assert.equal(await page.evaluate(() => performance.now()), resumeAt);
+        const beforeReturn = (await game.feedback()).length;
+        await game.setHidden(false);
+        await game.visible("USB connected.");
+        if (resume === "before") {
+            await game.visible("Yank now!");
+            assert.equal((await game.leds()).at(-1), "LED:BLUE");
+            await page.evaluate(() => window.feedUsb("YANK\n"));
+            await game.receipt("Distance: 40");
+        } else {
+            await game.receipt("Controller motion window expired. Cast again.");
+            await game.visible("Last pull: Hook");
+            await page.evaluate(() => window.feedUsb("YANK\nTILT:R\n"));
+            await page.clock.runFor(32);
+            await game.visible("Meter running.");
+            assert.equal(await game.signal(), "Casting meter");
+            assert.equal(await page.getByText(/Distance:|Fish lost|Level progress:/).count(), 0);
+            assert.deepEqual((await game.feedback()).slice(beforeReturn), ["LED:RED"]);
+        }
+    });
+}
 
 test("unplugging during a bite discards a partial hook before the next port and fish", async t => {
     const game = await openGame(t, "?levelId=3");
@@ -288,11 +823,11 @@ test("unplugging during a bite discards a partial hook before the next port and 
 });
 
 test("missing, malformed or mismatched level receipts rearm the meter and discard hooks", async t => {
-    const game = await openGame(t, "?levelId=7");
+    const game = await openGame(t, "?levelId=1");
     const hooks = await watchHooks(game.page);
     const { send, requests } = await interceptCasts(game);
     await game.calibrate();
-    const valid = { id: 21, levelId: 7, fish: firstFish };
+    const valid = { id: 21, levelId: 1, fish: firstFish };
     for (const body of [
         JSON.stringify({ id: 21 }), JSON.stringify({ ...valid, fish: null }),
         JSON.stringify({ ...valid, levelId: 4 }), JSON.stringify({ ...valid, id: 0 }),
@@ -401,49 +936,44 @@ test("invalid level links block casting including empty or repeated IDs", async 
 });
 
 test("changing the level on the same game page discards a pending receipt", async t => {
-    const game = await openGame(t, "?levelId=7");
+    const game = await openGame(t, "?levelId=1");
     const { page } = game;
     const hooks = await watchHooks(page);
     await game.calibrate();
     const { send, requests } = await interceptCasts(game);
     const old = await send(50);
-    // Use an internal link so Blazor reuses the route component, without reloading WebAssembly.
-    await page.evaluate(() => {
-        const link = document.createElement("a");
-        link.href = "/game?levelId=8";
-        document.body.append(link);
-        link.click();
-        link.remove();
-    });
-    await game.receipt("Level 8");
+    await page.evaluate(() => Blazor.navigateTo("/game?levelId=2"));
+    await game.receipt("Level 2");
     await game.receipt("USB disconnected.");
+    await game.visible("Meter ready.");
     await game.click("Start meter");
     await game.click("Connect USB");
     await game.visible("USB connected.");
     await game.calibrate();
     const next = await send(61);
-    assert.equal(next.request().postDataJSON().levelId, 8);
-    await old.fulfill({ status: 201, json: { id: 41, levelId: 7, fish: firstFish } });
+    assert.equal(next.request().postDataJSON().levelId, 2);
+    await old.fulfill({ status: 201, json: { id: 41, levelId: 1, fish: firstFish } });
     await page.clock.runFor(64);
     await game.visible("Saving cast…");
-    await next.fulfill({ status: 201, json: { id: 87, levelId: 8, fish: secondFish } });
+    await next.fulfill({ status: 201, json: { id: 87, levelId: 2, fish: secondFish } });
     await game.receipt("Cast saved.");
     await page.clock.runFor(5020);
     await game.hook();
     await game.receipt("Fish hooked");
     await page.clock.runFor(64);
-    assert.deepEqual(await hooks(), [{ castId: 87, levelId: 8, fish: secondFish }]);
+    assert.deepEqual(await hooks(), [{ castId: 87, levelId: 2, fish: secondFish }]);
     assert.equal(requests.length, 2);
 });
 
-test("Blazor receives a USB hook and keeps reading subsequent throws", async t => {
+test("fight inputs leave the game connected for USB hooks and subsequent throws", async t => {
     const { page, feed, visible, receipt } = await openGame(t);
-    await page.evaluate(() => window.feedUsb("HOOK\n"));
-    // A missing .NET hook callback would end the read loop before it reads this next chunk.
+    await page.evaluate(() => window.feedUsb("TILT:L\nHOLD:1\nHOLD:0\nYANK\nHOOK\n"));
+    // A practice session can receive fight gestures while the meter is running.
     await feed(72);
     await receipt("Throws received: 1");
     await visible("Last throw strength: 72");
     await visible("USB connected.");
+    assert.deepEqual(await page.evaluate(() => window.usbWrites.filter(line => line.startsWith("ERR:"))), []);
 });
 
 test("one scored throw waits for 201, then a USB pull in the bite hooks that cast", async t => {
@@ -500,6 +1030,7 @@ test("one scored throw waits for 201, then a USB pull in the bite hooks that cas
     await assertFloatView(page, nordborgWater, openWater);
     assert.deepEqual(await hooks(), [null]);
     assert.deepEqual(await leds(), before);
+    assert.deepEqual(await game.feedback(), before);
     assert.equal(requests.length, 1);
     await game.click("Cast again");
     await visible("Meter running.");
@@ -585,22 +1116,13 @@ test("rejected, unexpected and lost replies each rearm the meter without replayi
 
 test("a 401 sends the player to login and back to the same level afterwards", { skip: realDatabase }, async t => {
     const game = await openGame(t, "?levelId=7");
-    const { page } = game;
     const { send } = await interceptCasts(game);
     await game.calibrate();
     const route = await send(55);
     await route.fulfill({ status: 401, json: {} });
     await expectLoginPage(game, "?levelId=7");
 
-    await page.route(new URL("/api/account/login", gameUrl).href, route =>
-        route.fulfill({ json: { id: randomUUID(), userName: "tester", roles: [], money: 0 } }));
-    await page.locator("#userName").fill("tester");
-    await page.locator("#password").fill("password123");
-    await game.click("Sign in");
-    const deadline = Date.now() + 8000;
-    while (page.url() !== gameUrl + "?levelId=7" && Date.now() < deadline) await page.clock.runFor(16);
-    assert.equal(page.url(), gameUrl + "?levelId=7");
-    await game.visible("USB disconnected.");
+    await signInAgain(game, "?levelId=7");
 });
 
 test("a 503 from the login check keeps the player on the level until the check works", { skip: realDatabase }, async t => {
@@ -852,10 +1374,55 @@ test("the fish from the real level endpoint reaches the hooked game state unchan
     assert.ok(saved.id > 0 && saved.fish?.speciesId > 0);
     await page.clock.runFor(5050);
     await game.hook();
-    await game.receipt("Fish hooked");
+    await game.receipt(levelId === 1 ? "Fight in progress." : "Fish hooked");
     await game.hook();
     await page.clock.runFor(100);
     assert.deepEqual(await hooks(), [{ castId: saved.id, levelId, fish: saved.fish }]);
     assert.deepEqual(apiCalls, [tokenUrl, castUrl]);
     t.diagnostic("Verified PostgreSQL level cast " + JSON.stringify(saved));
+});
+
+test("the real API saves one level-one win and loss for the same player", { skip: !realDatabase }, async t => {
+    const game = await openGame(t, "?levelId=1");
+    const { page } = game;
+    const api = page.context().request;
+    const { token } = await (await api.get(tokenUrl)).json();
+    const start = await api.post(new URL("/api/levels/1/start", gameUrl).href, { headers: { "X-XSRF-TOKEN": token } });
+    assert.equal(start.status(), 200);
+    const baseline = await start.json();
+    assert.equal(baseline.caughtFish, 0);
+    assert.equal(baseline.levelId, 1);
+    await game.calibrate();
+    await page.evaluate(() => { window.echoPings = true; });
+    const castIds = [];
+    for (const result of ["caught", "lost"]) {
+        const castReply = page.waitForResponse(castUrl);
+        await game.feed(72);
+        await game.receipt("Cast saved.");
+        const castResponse = await castReply;
+        assert.equal(castResponse.status(), 201);
+        const cast = await castResponse.json();
+        assert.ok(cast.id > 0 && cast.levelId === 1 && cast.fish?.speciesId > 0);
+        castIds.push(cast.id);
+        game.expectCatch(cast.id, result);
+        await page.clock.runFor(5050);
+        const catchReply = page.waitForResponse(catchUrl);
+        await page.evaluate(direction => window.feedUsb("HOOK\n" + ("TILT:" + direction + "\n").repeat(6)), result === "caught" ? "R" : "L");
+        await game.receipt(result === "caught" ? "Fish caught" : "Fish lost");
+        await game.receipt("Catch result saved.");
+        const response = await catchReply;
+        assert.equal(response.status(), 201);
+        const saved = await response.json();
+        assert.equal(saved.castId, cast.id);
+        assert.equal(saved.result, result);
+        assert.deepEqual(saved.progress, { ...baseline, caughtFish: 1, completed: 1 >= baseline.requiredFish });
+        await game.visible(`Level progress: 1 / ${baseline.requiredFish}`);
+        t.diagnostic(`Level 1 cast ${cast.id}: ${result}, catch ${saved.id}, progress 1 / ${baseline.requiredFish}`);
+        if (result === "caught") {
+            await game.click("Cast again");
+            await game.visible("Meter running.");
+            await page.clock.runFor(320);
+        }
+    }
+    assert.notEqual(castIds[0], castIds[1]);
 });

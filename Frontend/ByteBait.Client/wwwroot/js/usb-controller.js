@@ -1,5 +1,5 @@
 /**
- * Exchanges Oplà v1 lines with the game page and sends the live meter zone to the LEDs.
+ * Exchanges Oplà v1 lines with the game page and sends meter and fight feedback to the rod.
  * A newline completes a message; read boundaries have no meaning in the protocol.
  */
 const pingIntervalMs = 5000;
@@ -44,8 +44,11 @@ function parseLine(line) {
     }
     if (line === "CFG:OK") return { type: "cfgOk" };
 
-    // These valid v1 messages belong to later fishing actions.
-    if (/^(YANK|TILT:[LR]|HOLD:[01])$/.test(line)) return null;
+    if (line === "TILT:L") return { type: "tilt", direction: "left" };
+    if (line === "TILT:R") return { type: "tilt", direction: "right" };
+    if (line === "HOLD:1") return { type: "hold", holding: true };
+    if (line === "HOLD:0") return { type: "hold", holding: false };
+    if (line === "YANK") return { type: "yank" };
     return { type: "error", code: "UNKNOWN" };
 }
 
@@ -109,13 +112,13 @@ export function createUsbController(receiver, serial = navigator.serial) {
     function stopSession(session, reason, turnOff = false) {
         if (session.endState) return;
         session.endState = reason;
-        session.unsubscribeZone?.();
+        session.unsubscribeFeedback?.();
         globalThis.document?.removeEventListener("visibilitychange", checkVisibleConnection);
         session.game?.disconnectCast();
         clearTimeout(session.timer);
         session.pendingPings.clear();
         session.waiter?.finish(null);
-        const stopWriter = turnOff && session.desiredZone !== null
+        const stopWriter = turnOff && session.unsubscribeFeedback
             ? finishLedOutput(session) : session.writer?.abort();
         session.ioStopped = Promise.allSettled([session.reader?.cancel(), stopWriter]);
     }
@@ -127,7 +130,7 @@ export function createUsbController(receiver, serial = navigator.serial) {
         const timer = setTimeout(() => { abort = writer.abort().catch(() => {}); }, ledShutdownTimeoutMs);
         try {
             await session.writes;
-            if (!abort && session.lastLedZone !== "off") await writer.write(encoder.encode("LED:OFF\n"));
+            if (!abort && session.lastColor !== "off") await writer.write(encoder.encode("LED:OFF\n"));
         } finally {
             clearTimeout(timer);
             await abort;
@@ -145,7 +148,7 @@ export function createUsbController(receiver, serial = navigator.serial) {
         if (!document.hidden && active) isLiveAt(active, performance.now());
     }
 
-    /** Serialize PING, ERR and LED on the port's single writer. Ignore queued work after teardown. */
+    /** All commands use the port's single writer. Ignore queued work after teardown. */
     function enqueueWrite(session, write) {
         session.writes = session.writes.then(() => {
             const now = performance.now();
@@ -161,18 +164,48 @@ export function createUsbController(receiver, serial = navigator.serial) {
         });
     }
 
-    /** Sample the newest requested zone when the writer becomes available, skipping obsolete colors. */
-    function queueLed(session, zone) {
-        session.desiredZone = zone;
-        if (session.ledQueued) return;
-        session.ledQueued = true;
-        void enqueueWrite(session, () => {
-            session.ledQueued = false;
-            const latest = session.desiredZone;
-            if (latest === session.lastLedZone) return;
-            session.lastLedZone = latest;
-            return session.writer.write(encoder.encode("LED:" + latest.toUpperCase() + "\n"));
+    function writeColor(session, color) {
+        session.lastColor = color;
+        return session.writer.write(encoder.encode("LED:" + color.toUpperCase() + "\n"));
+    }
+
+    /** A pending meter or yank color may change until the writer accepts it. */
+    function queueLed(session, color, untilMs) {
+        if (session.pendingLed) {
+            session.pendingLed.color = color;
+            session.pendingLed.untilMs = untilMs;
+            if (color === "off") session.pendingLed.startsSweep = false;
+            return;
+        }
+        const pending = { color, untilMs, startsSweep: session.awaitingRecast && color === "red" };
+        if (pending.startsSweep) session.awaitingRecast = false;
+        session.pendingLed = pending;
+        void enqueueWrite(session, async () => {
+            if (session.pendingLed !== pending) return;
+            // Red releases the firmware's fight mode. Send it before a later zone of that sweep.
+            if (pending.startsSweep && pending.color !== "red") {
+                await writeColor(session, "red");
+                if (session.pendingLed !== pending || !isLiveAt(session, performance.now())) return;
+            }
+            session.pendingLed = null;
+            const blueExpired = pending.color === "blue" && (document.hidden || performance.now() >= pending.untilMs);
+            const current = blueExpired ? "off" : pending.color;
+            if (current !== session.lastColor) return writeColor(session, current);
         });
+    }
+
+    /** Seal the result ahead of the next sweep. A pending blue or old zone is now obsolete. */
+    function queueResult(session, result) {
+        session.pendingLed = null;
+        session.awaitingRecast = true;
+        if (result === "caught") {
+            void enqueueWrite(session, () => writeColor(session, "green"));
+        } else if (result === "lost") {
+            void enqueueWrite(session, () => {
+                if (session.lastColor !== "off") return writeColor(session, "off");
+            });
+            void writeLine(session, "BUZZ:LOST");
+        }
     }
 
     /** One timer wakes for either the next probe or the exact outstanding reply deadline. */
@@ -236,8 +269,11 @@ export function createUsbController(receiver, serial = navigator.serial) {
                     }
                     notifications.push(notify("OnUsbThrow", result));
                 } else if (event.type === "hook") {
-                    // HOOK carries no device timestamp. Pass the browser's receipt time directly.
-                    notifications.push(notify("OnUsbHook", receivedAtMs));
+                    // Resolve the hook before a fight gesture later in this same delivery.
+                    session.game?.hook?.(receivedAtMs);
+                } else if (event.type === "tilt" || event.type === "hold" || event.type === "yank") {
+                    // HOLD:0 and YANK can arrive in one read. Deliver them to the game in wire order.
+                    session.game?.onFightInput?.(event, receivedAtMs);
                 } else if (event.type === "pong") {
                     notifications.push(acceptPong(session, event.counter, receivedAtMs));
                 } else if (session.waiter?.types.includes(event.type)) {
@@ -271,7 +307,8 @@ export function createUsbController(receiver, serial = navigator.serial) {
             session.writer = session.port.writable.getWriter();
             startProbes(session);
             globalThis.document?.addEventListener("visibilitychange", checkVisibleConnection);
-            session.unsubscribeZone = session.game?.subscribeZone(zone => queueLed(session, zone));
+            session.unsubscribeFeedback = session.game?.subscribeRodFeedback(
+                (color, untilMs) => queueLed(session, color, untilMs), result => queueResult(session, result));
             await Promise.all([notify("OnUsbStatus", "connected"), receive(session)]);
         } catch {
             endState = session.opened ? "readFailed" : "openFailed";
@@ -297,7 +334,7 @@ export function createUsbController(receiver, serial = navigator.serial) {
         if (disposed || active || !serial) return;
         const session = {
             game, oneWayMs: null,
-            desiredZone: null, lastLedZone: null, ledQueued: false, unsubscribeZone: null,
+            pendingLed: null, lastColor: null, awaitingRecast: false, unsubscribeFeedback: null,
             port: null, opened: false, reader: null, writer: null, endState: null,
             writes: Promise.resolve(), pendingPings: new Map(), timer: null, waiter: null,
         };

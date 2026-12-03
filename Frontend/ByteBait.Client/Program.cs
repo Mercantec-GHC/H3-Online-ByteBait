@@ -6,6 +6,7 @@ using ByteBait.Client;
 using ByteBait.Client.Accounts;
 using ByteBait.Client.Admin;
 using ByteBait.Client.Aquarium;
+using ByteBait.Client.Casts;
 using ByteBait.Client.Hub;
 using ByteBait.Client.Opla;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -23,6 +24,7 @@ builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<PlayerAuthenticationStateProvider>();
 builder.Services.AddScoped<AuthenticationStateProvider>(sp => sp.GetRequiredService<PlayerAuthenticationStateProvider>());
 builder.Services.AddScoped<AccountClient>();
+builder.Services.AddScoped<CatchClient>();
 
 // The admin panel (S2.11). The API checks the admin role on every call.
 builder.Services.AddScoped<AdminClient>();

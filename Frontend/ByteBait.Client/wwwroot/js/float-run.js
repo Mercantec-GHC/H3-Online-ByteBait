@@ -35,13 +35,13 @@ export function createFloatRun(canvas, onOutcome, deadlineMs = Infinity, drawBac
         document.removeEventListener("visibilitychange", syncVisibility);
     }
 
-    function display(state) {
+    function display(state, receivedAtMs) {
         if (state in descriptions) {
             paint(state);
         } else {
             dispose();
             paint(null);
-            onOutcome(state);
+            onOutcome(state, receivedAtMs);
         }
     }
 
@@ -78,7 +78,7 @@ export function createFloatRun(canvas, onOutcome, deadlineMs = Infinity, drawBac
         },
         hook(receivedAtMs) {
             if (disposed || document.hidden || segmentStart === null || receivedAtMs < segmentStart) return;
-            display(attempt.hook(visibleMs + receivedAtMs - segmentStart));
+            display(attempt.hook(visibleMs + receivedAtMs - segmentStart), receivedAtMs);
         },
         dispose,
     };

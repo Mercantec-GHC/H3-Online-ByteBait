@@ -1,3 +1,4 @@
+// Converts live accelerometer samples into the gestures consumed by the fishing game.
 #include <math.h>
 #include "motion.h"
 #include "config.h"
@@ -26,7 +27,9 @@ static unsigned long calmSince = 0;    // while settling: when the Oplà became 
 static float peakUp = 0;               // largest upward acceleration in the window
 static float peakLatPos = 0;           // largest sideways acceleration, positive direction
 static float peakLatNeg = 0;           // largest sideways acceleration, negative direction (stored as positive)
-static int   latSign = 0;              // direction of the first sideways push above TILT_G (+1 / -1)
+static int   latSign = 0;              // direction of the first confirmed sideways push (+1 / -1)
+static int   pendingSide = 0;          // candidate direction of a gentler, sustained pull
+static unsigned long sideSince = 0;
 
 // ---------- Hold-still state ----------
 static bool holding = false;           // last HOLD value sent (false = HOLD:0)
@@ -290,11 +293,40 @@ static void classifyPlayer() {
   }
 }
 
-// One decision per motion: sideways pull, yank or hook (in that order of priority).
-static void classify(float k) {   // k = 1 / sensitivity: scales every limit
-  if (playerConfigured) { classifyPlayer(); return; }
+// Level the acceleration into the calibrated horizontal plane. The shortest rotation from
+// face-up to the measured gravity direction also rotates the player's right axis. Its dot
+// product with the sample gives the full sideways acceleration even when the rod is on edge.
+static float sidewaysAcceleration(const float lin[3], const float u[3], float up) {
+  const uint8_t side = MOTION_LAT_AXIS;
+  const uint8_t face = side == 2 ? 1 : 2;  // the standard grip uses sensor X for right and Z for face-up
+  if (u[face] < -0.98f) {
+    // Face-down has no unique shortest rotation. The side axis is nearly horizontal here.
+    return (lin[side] - up * u[side]) / sqrtf(1.0f - u[side] * u[side]);
+  }
+  return lin[side] - u[side] * (lin[face] + up) / (1.0f + u[face]);
+}
+
+// Keep the first confirmed direction: slowing the hand at the end produces an opposite acceleration.
+static void trackSide(float lat, float k, unsigned long now) {
+  if (latSign != 0) return;
+  const float strength = fabsf(lat);
+  const int side = lat > 0 ? 1 : -1;
+  if (strength >= TILT_G * k) {
+    latSign = side;
+  } else if (strength < PULL_G * k) {
+    pendingSide = 0;
+  } else if (pendingSide != side) {
+    pendingSide = side;
+    sideSince = now;
+  } else if (now - sideSince >= PULL_CONFIRM_MS) {
+    latSign = side;
+  }
+}
+
+// Report whether a gesture was actually sent. Only accepted gestures need a rebound lockout.
+static bool classifyDefault(float k) {
   float dirPeak = (latSign > 0) ? peakLatPos : peakLatNeg;
-  if (latSign != 0 && dirPeak >= TILT_G * k && dirPeak >= peakUp * TILT_RATIO) {
+  if (latSign != 0 && (peakUp < HOOK_G * k || dirPeak >= peakUp * TILT_RATIO)) {
     // The sensor axis is positive = "right" when MOTION_LAT_SIGN = +1.
     bool right = (latSign * MOTION_LAT_SIGN) > 0;
     protocolSendTilt(right ? 'R' : 'L');
@@ -302,8 +334,10 @@ static void classify(float k) {   // k = 1 / sensitivity: scales every limit
     protocolSendYank();
   } else if (peakUp >= HOOK_G * k) {
     protocolSendHook();
+  } else {
+    return false;
   }
-  // Otherwise the movement was too weak: send nothing.
+  return true;
 }
 
 void motionUpdate() {
@@ -352,10 +386,9 @@ void motionUpdate() {
   // --- Sideways in any direction: the linear acceleration with the "up" part removed (S3.17)
   float hx = lx - up * ux, hy = ly - up * uy, hz = lz - up * uz;
 
-  // --- Sideways: the chosen sensor axis with the "up" part removed (so a tilted rod still works).
-  float lin[3] = { lx, ly, lz };
-  float u[3]   = { ux, uy, uz };
-  float lat = (lin[MOTION_LAT_AXIS] - up * u[MOTION_LAT_AXIS]);   // positive = along the chosen axis
+  const float lin[3] = { lx, ly, lz };
+  const float u[3]   = { ux, uy, uz };
+  const float lat = sidewaysAcceleration(lin, u, up);
 
   // --- Change since the previous sample (also catches rotation, which a magnitude check would miss).
   float delta = 0;
@@ -407,10 +440,10 @@ void motionUpdate() {
     }
 
     case M_IDLE:
-      if (linMag > trigger) {
+      if (linMag > trigger || (!playerConfigured && fabsf(lat) >= PULL_G * k)) {
         mState = M_MEASURING;
         mStart = now;
-        peakUp = 0; peakLatPos = 0; peakLatNeg = 0; latSign = 0;
+        peakUp = 0; peakLatPos = 0; peakLatNeg = 0; latSign = 0; pendingSide = 0;
         lobeReset();
       } else {
         break;
@@ -422,11 +455,15 @@ void motionUpdate() {
       lobeTrack(hx, hy, hz);
       if (lat > peakLatPos) peakLatPos = lat;
       if (-lat > peakLatNeg) peakLatNeg = -lat;
-      if (latSign == 0 && fabs(lat) >= TILT_G * k) latSign = (lat > 0) ? 1 : -1;   // same limit as in classify()
+      trackSide(lat, k, now);
       if (now - mStart >= MOTION_WINDOW_MS) {
-        classify(k);
-        mState = M_LOCKOUT;
-        mStart = millis();
+        if (playerConfigured) {
+          classifyPlayer();
+          mState = M_LOCKOUT;
+        } else {
+          mState = classifyDefault(k) ? M_LOCKOUT : M_IDLE;
+        }
+        mStart = now;
       }
       break;
 

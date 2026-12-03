@@ -1,8 +1,9 @@
-// Tests the casting meter and its USB integration with controlled browser primitives.
+// Tests the casting meter, USB integration and fight clock with controlled browser primitives.
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as meter from "../ByteBait.Client/wwwroot/js/timing-meter.js";
 import { createFishingGame } from "../ByteBait.Client/wwwroot/js/fishing-game.js";
+import { createFightRun } from "../ByteBait.Client/wwwroot/js/fight-run.js";
 import { simulateUsb } from "./simulated-usb.mjs";
 const { drawTimingMeter, getZone } = meter;
 
@@ -213,6 +214,66 @@ function createBrowser(t, { reducedMotion = false } = {}) {
     };
 }
 
+test("fight instructions follow the model at phase boundaries even at the same distance", t => {
+    const browser = createBrowser(t);
+    const changes = [];
+    const run = createFightRun(browser.canvas, 0, 60000, true, (result, distance, cue) => changes.push([result, distance, cue]), () => {});
+    for (const [ms, message] of [
+        [0, "Pull right and lift."],
+        [5000, "Get ready to pull left."],
+        [7500, "Pull left and lift."],
+        [12500, "Fish about to flee. Get ready to hold still."],
+        [15000, "Hold the rod still."],
+    ]) {
+        if (ms > 0) {
+            const beforeBoundary = changes.length;
+            browser.runFrame(ms - 1);
+            assert.equal(changes.length, beforeBoundary);
+        }
+        browser.runFrame(ms);
+        assert.deepEqual(changes.at(-1), [null, 50, message]);
+        browser.runFrame(ms + 100);
+    }
+    run.input({ type: "hold", holding: false }, 15499);
+    browser.runFrame(15500);
+    assert.equal(changes.length, 5);
+    run.input({ type: "hold", holding: true }, 15600);
+    browser.runFrame(16099);
+    assert.equal(changes.length, 5);
+    browser.runFrame(16100);
+    assert.deepEqual(changes.at(-1), [null, 50, "Yank now!"]);
+    run.input({ type: "yank" }, 16100);
+    browser.runFrame(21100);
+    assert.deepEqual(changes.slice(-2), [
+        [null, 40, "Pull left and lift."], [null, 40, "Get ready to pull right."],
+    ]);
+    run.dispose();
+});
+
+test("fight frames report changes and stop at the rod deadline across a hidden tab", t => {
+    const browser = createBrowser(t);
+    const changes = [];
+    const run = createFightRun(browser.canvas, 5000, 60000, false, (result, distance, cue) => changes.push([result, distance, cue]), () => {});
+    const pull = { type: "tilt", direction: "right" };
+    browser.runFrame(5100);
+    browser.setHidden(true);
+    run.input(pull, 6000);
+    browser.runFrame(30000);
+    browser.setHidden(false);
+    assert.deepEqual(changes, [[null, 50, "Pull right and lift."]]);
+    run.input(pull, 30100);
+    browser.runFrame(30150);
+    assert.deepEqual(changes.slice(1), [[null, 40, "Pull right and lift."]]);
+
+    browser.setHidden(true);
+    browser.runFrame(60000);
+    browser.setHidden(false);
+    run.input(pull, 60100);
+    assert.deepEqual(changes.slice(1), [[null, 40, "Pull right and lift."], ["expired", 40, null]]);
+    assert.equal(browser.frames.size, 0);
+    assert.equal(browser.visibilityListeners.size, 0);
+});
+
 function assertNeedleAt(canvas, position) {
     const needle = canvas.context.strokes.at(-1);
     assert.equal(needle.color, "#000000");
@@ -227,11 +288,11 @@ function assertNeedleAt(canvas, position) {
 }
 
 /** Exercise the same byte stream, active canvas and meter module that are wired together on /game. */
-async function startUsbMeter(t, onWrite) {
+async function startUsbMeter(t, onWrite, onGameState = () => {}) {
     const browser = createBrowser(t);
     const usb = simulateUsb(onWrite);
     t.after(() => usb.controller.dispose());
-    const game = createFishingGame(browser.canvas, { async invokeMethodAsync() {} });
+    const game = createFishingGame(browser.canvas, { async invokeMethodAsync(...args) { onGameState(...args); } });
     game.start();
     browser.runFrame(0);
     usb.controller.connect(game);
@@ -246,6 +307,106 @@ function latestPong(usb) {
 function ledLines(usb) {
     return usb.writes.filter(line => line.startsWith("LED:"));
 }
+
+test("blue follows the visible yank window exactly and release alone keeps it lit", async t => {
+    const changes = [];
+    const { browser, usb, game } = await startUsbMeter(t, undefined, (...change) => changes.push(change));
+    const id = game.beginCast(0);
+    game.finishSave(id, true, { levelId: 1 });
+    browser.setTime(5000);
+    usb.feed("HOLD:1\nHOOK\n");
+    await settleCallbacks();
+    browser.setTime(12000);
+    usb.feed(latestPong(usb)); // Keep the port live through the full yank window.
+    await settleCallbacks();
+    browser.runFrame(20499); // 499 ms of confirmed hold since the flee began.
+    await settleCallbacks();
+    assert.equal(changes.at(-1).at(-2), "Hold the rod still.");
+    assert.equal(ledLines(usb).at(-1), "LED:OFF\n");
+    browser.runFrame(20500);
+    await settleCallbacks();
+    assert.equal(changes.at(-1).at(-2), "Yank now!");
+    assert.equal(ledLines(usb).at(-1), "LED:BLUE\n");
+    browser.runFrame(20580);
+    usb.feed("HOLD:0\n");
+    await settleCallbacks();
+    browser.setHidden(true);
+    await settleCallbacks();
+    browser.setTime(20680);
+    browser.setHidden(false);
+    await settleCallbacks();
+    browser.runFrame(24099);
+    await settleCallbacks();
+    assert.equal(ledLines(usb).at(-1), "LED:BLUE\n");
+    browser.runFrame(24100); // The 100 ms spent hidden did not consume the 3.5-second window.
+    await settleCallbacks();
+    assert.deepEqual(ledLines(usb), ["LED:RED\n", "LED:OFF\n", "LED:BLUE\n", "LED:OFF\n", "LED:BLUE\n", "LED:OFF\n"]);
+    assert.equal(changes.at(-1).at(-2), "Pull left and lift.");
+});
+
+test("a stalled zone writer drops both a pre-throw color and blue at the deadline before another frame", async t => {
+    const gate = Promise.withResolvers();
+    const { browser, usb, game } = await startUsbMeter(t, line => line === "LED:RED\n" ? gate.promise : undefined);
+    browser.runFrame(500); // Yellow is waiting behind the red already handed to the port.
+    const id = game.beginCast(500);
+    game.finishSave(id, true, { levelId: 1 });
+    browser.setTime(5500);
+    usb.feed("HOLD:1\nHOOK\n");
+    await settleCallbacks();
+    browser.setTime(12000);
+    usb.feed(latestPong(usb)); // This probe was written before the blocked red LED.
+    await settleCallbacks();
+    browser.runFrame(21000);
+    assert.deepEqual(ledLines(usb), ["LED:RED\n"]);
+    browser.setTime(24500);
+    gate.resolve();
+    await settleCallbacks();
+    browser.runFrame(24510);
+    await settleCallbacks();
+    assert.deepEqual(ledLines(usb), ["LED:RED\n", "LED:OFF\n"]);
+});
+
+test("a new throw drops red and yellow still waiting after a catch, but keeps the catch itself", async t => {
+    const gate = Promise.withResolvers();
+    const { browser, usb, game } = await startUsbMeter(t, line => line === "LED:OFF\n" ? gate.promise : undefined);
+    game.finishSave(game.beginCast(0), true, { levelId: 1 });
+    await settleCallbacks();
+    browser.setTime(5000);
+    usb.feed("HOOK\n" + "TILT:R\n".repeat(5));
+    await settleCallbacks();
+    game.castAgain();
+    browser.runFrame(5000);
+    browser.runFrame(5500);
+    game.beginCast(5500);
+    gate.resolve();
+    await settleCallbacks();
+    assert.deepEqual(ledLines(usb), ["LED:RED\n", "LED:OFF\n", "LED:GREEN\n", "LED:OFF\n"]);
+});
+
+test("resuming at the rod deadline clears the yank signal without a loss or a second blue", t => {
+    // This checks the game deadline independently of the port's 15-second heartbeat.
+    const browser = createBrowser(t);
+    const game = createFishingGame(browser.canvas, { async invokeMethodAsync() {} });
+    const colors = [], results = [];
+    const unsubscribe = game.subscribeRodFeedback(color => colors.push(color), result => results.push(result));
+    game.start();
+    browser.runFrame(0);
+    game.finishSave(game.beginCast(0), true, { levelId: 1 });
+    browser.setTime(5000);
+    game.onFightInput({ type: "hold", holding: true }, 5000);
+    game.hook(5000);
+    browser.runFrame(20500);
+    assert.equal(colors.at(-1), "blue");
+    browser.setHidden(true);
+    assert.equal(colors.at(-1), "off");
+    browser.setTime(60000);
+    browser.setHidden(false);
+    assert.equal(colors.at(-1), "red");
+    assert.equal(colors.filter(color => color === "blue").length, 1);
+    assert.deepEqual(results, []);
+    unsubscribe();
+    game.dispose();
+});
 
 test("the wire follows both sweeps without repeating a zone or waiting for a PONG", async t => {
     const { browser, usb } = await startUsbMeter(t);

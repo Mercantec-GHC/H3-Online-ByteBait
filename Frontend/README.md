@@ -147,17 +147,26 @@ while the meter is paused. A new successful connection starts at zero.
 
 `usb-controller.js` reads the port at 115200 baud, 8N1. Each connection has a separate
 32-byte ASCII line buffer. LF completes a message and CR is ignored. The reader accepts
-`HELLO:USB:1`, `PONG:<counter>`, `THROW:<strength>` (integer 0–100) and `HOOK`. It can receive
+`HELLO:USB:1`, `PONG:<counter>`, `THROW:<strength>` (integer 0–100), `HOOK` and the fight inputs below. It can receive
 a cast immediately after opening the port because the controller may already have sent
 its startup greeting. Protocol errors are reported to the board at most once per second.
 JavaScript timestamps the chunk that completes each throw with `performance.now()`.
 Blazor counts every valid throw, including those without a score. During an active cast, additional throws only increase the counter.
 
-Each complete `HOOK` line raises the Blazor component's optional `HookReceived` callback
-once, including before the first latency reply. Its argument is the browser's
-`performance.now()` timestamp in milliseconds for the read that delivered the line feed.
-Hooks completed in the same read share that timestamp. The callback passes it through
-without subtracting the throw's 250 ms measurement window or the estimated USB latency.
+The USB reader delivers each complete `HOOK` directly to the game's `hook(receivedAtMs)`.
+Fight gestures go to `onFightInput(event, receivedAtMs)` in the same synchronous read loop.
+Both use the browser's `performance.now()` when the read containing the newline completes.
+Lines in one read share that timestamp and take effect in wire order, including before
+the first latency reply. Timing compensation applies only to scored throws.
+
+| USB line | Event |
+| --- | --- |
+| `TILT:L` / `TILT:R` | `type: "tilt"` with `direction: "left"` or `"right"` |
+| `HOLD:1` / `HOLD:0` | `type: "hold"` with `holding: true` or `false` |
+| `YANK` | `type: "yank"` |
+
+A level-one cast remembers its latest hold while saving and waiting for a bite. A
+side pull or yank can change distance only after that cast has hooked its fish.
 
 ### USB latency
 
@@ -224,7 +233,7 @@ A `401` shows **Sign in to save your cast.** and sends the player to `/login` (s
 **Cast rejected by the server.** An unexpected or lost POST response, including
 a timeout, shows **Cast save could not be confirmed.** The insert may already have
 succeeded, so the client never repeats the POST. After a failure the meter starts a fresh sweep
-from red. A disconnected session or a previous visit cannot apply a late receipt.
+from red. A disconnected session or a previous visit cannot start the float from a late cast receipt.
 See the [Sprint 1 API contract](../docs/api-contract.md#gem-et-kast).
 
 ### Hooking a fish on /game
@@ -236,7 +245,7 @@ USB latency probes continue during the requests.
 In practice mode a 201 starts the fishing clock when the page is visible. For a level cast,
 the receipt must also contain the fish for that level. Only one cast owns the canvas.
 During each 800 ms nibble only the red tip is visible. A pull then shows **Fish scared away**.
-When the tip disappears and two rings appear, a pull shows **Fish hooked**. Below are the
+When the tip disappears and two rings appear, a pull hooks the fish. Below are the
 times on the visible fishing clock. Each new phase starts at its listed time.
 
 | Time from start | Float | Result of a USB pull |
@@ -246,7 +255,7 @@ times on the visible fishing clock. Each new phase starts at its listed time.
 | 2,300 ms | Resting on the surface | Keep waiting |
 | 3,200 ms | Second nibble | Fish scared away |
 | 4,000 ms | Resting on the surface | Keep waiting |
-| 4,900 ms | Underwater, two rings visible | Fish hooked |
+| 4,900 ms | Underwater, two rings visible | Start the fight on level 1; otherwise show **Fish hooked** |
 | 6,400 ms | Bite ends | Fish escaped if still unresolved |
 
 Open `/game` for **Practice mode**. It omits `levelId` from the POST and allows the full
@@ -257,25 +266,123 @@ attempt and releases USB. Use **Connect USB** on the new screen.
 
 For a level cast the client checks the 201 body for the requested level, a positive cast
 `id` and the server's `fish`. A hook during the bite passes `{ castId, levelId, fish }`
-to `FishingSession.OnGameState` once. The fish carries `speciesId`, `name`, `rarity`,
+to `FishingSession.OnGameState`. On level 1, distance updates and the local outcome refer
+to that same cast. The fish carries `speciesId`, `name`, `rarity`,
 `weightKg` and `lengthCm`. Its details stay hidden for the fight. With a missing fish,
 a mismatched level or an unreadable receipt, the page shows **Cast saved, but no fish
 is available for this cast.** and restarts the meter. Practice hooks carry no fish.
-A successful hook uses the existing receipt. Reporting a fight result to `/api/catches` belongs to #21.
 
 The level cast uses the API from [backend PR #101](https://github.com/Mercantec-GHC/H3-Online-ByteBait/pull/101).
 The server uses the cast's depth when selecting a species and falls back to the lane's
 other species if necessary. A lane with no species returns a null fish.
 
 After either loss the meter starts from red with an empty previous-cast history. The
-result stays visible until the next scored cast. After a successful hook the water stays
-still until **Cast again**. The LEDs stay off throughout saving, nibbles and the bite.
+result stays visible until the next scored cast. After a successful hook, practice and
+levels other than 1 show **Fish hooked** until **Cast again**. The LEDs stay off throughout
+saving, nibbles and the bite.
 
 Switching tabs pauses the float. On return, the remaining cadence must fit within the
-proposed firmware's 60-second motion window, measured from receipt of the original
+firmware's 60-second motion window, measured from receipt of the original
 throw. Otherwise the game shows **Controller motion window expired. Cast again.**
 and restarts the meter. If the port disconnects or its 15-second heartbeat expires,
 the game discards the active cast. Choose **Connect USB** to reconnect.
+
+### Fighting a fish on level 1
+
+On `/game?levelId=1`, a successful hook shows **Fight in progress.** and **Distance: 50**
+beside Nordborg Sø. The fish starts swimming left, so a right pull changes the displayed
+distance to 40. The meter stays stopped during the fight. While the fish swims,
+a pull against its direction reels it in by 10 and a pull with it adds 10. After
+5 seconds of swimming, the model alternates between turn and flee warnings. Each
+warning lasts 2.5 seconds and previews the next action. Side pulls score during swimming.
+Above the canvas, the current instruction, distance and **Last pull** let the player
+compare their movement with the rod's reading (left pull, right pull, hook or yank).
+After a result or controller timeout the last detected pull stays visible for review.
+
+| Fish movement | Signal on the lake | Instruction |
+| --- | --- | --- |
+| Swimming left | A taut line reaches left from the rod tip | **Pull right and lift.** |
+| Preparing to turn right | The line shifts right towards two small crests | **Get ready to pull left.** |
+| Swimming right | The line reaches right | **Pull left and lift.** |
+| Preparing to flee | A splash spreads across the water | **Fish about to flee. Get ready to hold still.** |
+| Fleeing | The line runs out towards a wake farther from the player | **Hold the rod still.** |
+| Ready for a yank | A blue upward arrow appears over the wake | **Yank now!** |
+
+A left turn mirrors the right turn. With the browser's reduced-motion preference,
+each cue shows its final pose immediately. The same instructions describe the canvas
+for screen readers. The blue arrow and all five blue LEDs follow the same yank window.
+
+During a flee the player has 4 seconds to complete 500 ms of confirmed hold. A hold
+already in progress counts from flee onset. Completing the hold opens a 3.5-second
+yank window. A release followed by a yank in the same USB read reels the fish in
+once. A missed hold or yank costs 10 distance. `fight-run.js` feeds frames and gestures
+to `fight-attempt.js` using visible milliseconds since the hook. At 0 the page shows
+**Fish caught**, and at 100 it shows **Fish lost**. Choose **Cast again** immediately
+to restart the meter while the result is being saved. Switching tabs pauses fight
+time within the rod's original 60-second window.
+
+`FishingSession` submits each finished level-one fight once. `CatchClient` saves
+completed fights in play order. It fetches a fresh antiforgery token and posts
+only `castId` and `result` to `/api/catches` using the signed-in player's cookie.
+A matching `201 Created` displays the server's **Level progress** (caught fish /
+required fish). A win counts once and a loss keeps the same count. The last confirmed
+count stays visible during the next cast on that level. Leaving the level clears its display.
+Practice, missed bites and fights interrupted before a result send no catch request.
+
+After a fight, **Fish caught** or **Fish lost** shows the local outcome. A conflict
+(`409`) or an unreadable reply shows **Catch save could not be confirmed.** If the
+10-second deadline expires after the catch POST starts, the page also explains that
+the server may already have saved it. The last confirmed count stays on screen.
+After **Cast again**, a save error refers to the previous fight until the next fight
+finishes. The game never automatically resubmits the result. If the session expires
+(`401`), sign in to return to the same level, then choose **Connect USB** again.
+
+The rod lights blue when **Yank now!** appears. Releasing the hold keeps blue on until
+the yank or its deadline. A hidden tab turns blue off. Returning restores it if the
+window and USB connection are still active. A yank that lands the fish changes blue
+directly to green. While the rod stays connected, green stays on until **Cast again**. On **Fish lost**,
+the LEDs go dark and the rod plays its loss sound once. A missed bite, an expired
+controller motion window or a disconnected port produces no loss sound.
+
+Unplugging during a fight returns to the meter and clears the old hold, even if
+the rod never sends `HOLD:0`. Choose **Connect USB** and make a new cast. The next
+fight starts at 50 distance and needs its own `HOLD:1` to open a yank window.
+If **Fish caught** or **Fish lost** is already on screen when USB disconnects,
+the result stays visible and the pending save can still update level progress.
+Reconnecting on the result screen leaves the rod lights off until **Cast again** restarts the meter.
+Changing level opens a fresh meter with USB disconnected. A late reply from the
+previous level only belongs to that earlier cast.
+
+The USB writer replaces waiting meter colors and drops blue when its window expires.
+It delivers each fight result before the next sweep starts red, even after a quick
+recast. Disconnecting discards feedback still in the queue. Choose **Connect USB**
+to start a fresh session.
+
+### Physical test handoff for issue 21
+
+The November 29 playtest reached the level-one fight on a physical Oplà. USB, casting
+and hooking worked. The player reported that the distance kept increasing on side
+pulls. Chrome showed **Last pull: Left pull** at distance 70. The physical direction
+of that particular pull is unknown. A physical win and loss with server receipts
+are still outstanding. This branch includes the player-specific grip calibration.
+
+1. Use the same checkout of the fight branch for both the board and the game.
+2. Upload [the game sketch](../Arduino/bytebait/bytebait.ino) to **Arduino MKR WiFi 1010**
+   using USB mode (the default). Hold it still through the yellow-to-green startup
+   calibration, then close Serial Monitor so Chrome can open the port.
+3. Configure and migrate a development PostgreSQL database using the [backend setup](../Backend/README.md#kom-i-gang-lokalt).
+   Run `dotnet run --project Backend/ByteBait.Api --launch-profile https`. Open
+   [level 1 in Chrome](https://localhost:7172/game?levelId=1), sign in, choose
+   **Connect USB** and complete the grip calibration or confirm that your saved calibration
+   has loaded. Start the meter, cast and hook when the float disappears and two rings appear.
+4. At the first **Pull right and lift**, have one person pull right once while another
+   watches the cue, **Last pull** and the immediate distance change. Expect **Right pull**
+   and **50 → 40**. Repeat for the left cue. If a pull fails, record the physical
+   direction, how the board was held, the displayed direction and the before/after distance.
+5. To finish the hardware check, play one win and one loss. Check the green LEDs
+   on a win and the buzzer on a loss. For each, record the cast ID and verify that
+   `POST /api/catches` returns `201` and **Catch result saved.** appears. Only the win
+   should increase level progress.
 
 ## Build and test
 
@@ -306,6 +413,8 @@ zone, UTC trigger time, missing history, fractional latency at the 500 ms limit,
 order of throws and replies in a single delivery.
 LED tests check both sweeps, pause, tab visibility, unplugging, navigation and reconnecting
 mid-sweep. A simulated slow port checks that old colors are dropped and casts still arrive.
+Fight tests cover blue at 500 ms of hold, release, tab suspension, and the 3.5-second
+yank deadline, including a blocked write that resumes before the next animation frame.
 
 The [issue #7 frontend README](https://github.com/Mercantec-GHC/H3-Online-ByteBait/blob/9387ca0ba1fd2f6276a42b8521d9fd6aa212f69a/Frontend/README.md) documents the original square demo and its test results.
 
@@ -341,6 +450,10 @@ The [issue #7 frontend README](https://github.com/Mercantec-GHC/H3-Online-ByteBa
    firmware, pull during a dip, during the rings, and let one bite pass in separate casts.
    For the level check, use `/game?levelId=<id>` on the API host with fish available on that
    level's lane. Check the three outcomes above and look for red when the next sweep begins.
+8. For physical fight feedback, use level 1. During a flee, hold the rod still until
+   **Yank now!** and blue appear, then yank. Land the fish and check that all five LEDs
+   stay green until **Cast again** restarts the meter on red. Lose a second fight and
+   listen for one loss sound with the LEDs off.
 
 ## Local float preview
 
@@ -394,11 +507,20 @@ navigation between levels. Canvas pixels show where the needle stops and resumes
 During a cast the tests also read the float, rings and scenery from the canvas, including
 while the HTTP response is pending and when the meter returns after a loss or **Cast again**.
 Cast tests drive the real game with simulated serial messages and controlled HTTP
-responses. Three consecutive level casts exercise a pull during the second nibble, a
-missed bite followed by a late pull, and a successful hook. The test compares all LED
-writes and checks which fish reaches Blazor. A separate test splits a `HOOK` line
+responses. Four consecutive level-one casts cover a scared fish, a missed bite,
+a landed fish and a fight lost on timeout. The tests verify the order of hook and
+tilt in one USB read, hold carried from before the bite, local outcomes and cast
+identities. Practice and level 2 still finish at **Fish hooked**. A separate test splits a `HOOK` line
 across a simulated unplug during the bite and a manual reconnection. The suite also
 covers stalled writes, tab switches, timeouts and late receipts across navigation.
+The level-one tests unplug during a hold and after a fight, switch levels during
+a yank window, and resume a hidden fight before and exactly at the 60-second
+deadline. The simulated rod keeps answering pings during those tab switches.
+The fight cue tests compare the instruction and canvas pixels on the real game page at
+1280 × 720 and 390 × 844, with both normal and reduced motion.
+The fight feedback tests inspect every LED and buzzer line. They stall the USB writer
+through a win or loss and an immediate recast, then disconnect and reconnect with a
+result still waiting in a separate run.
 To run the real API cases, point the API at a dedicated local PostgreSQL test database
 with the current migrations and seed data. Start its HTTPS profile and set
 `BYTEBAIT_TEST_CAST_DATABASE=1` and `BYTEBAIT_TEST_LEVEL_ID=1` in the test process.
@@ -407,7 +529,25 @@ Run the browser suite above. It opens the API-hosted game at `https://localhost:
 `/api/account/register`. Registration signs the player in using the same cookie jar as
 the game. Chrome checks anonymous and stale-token rejections, one POST per scored
 throw, and the cast ID and fish that reach Blazor after a real 201. The tests print
-the cast IDs for comparison with PostgreSQL. USB input is simulated.
+the cast IDs for comparison with PostgreSQL. The catch test plays a win and a loss
+on level 1 with the same new player. It checks an initial server count of zero, both
+HTTP 201 receipts and a displayed count of one after each fight. USB input is simulated.
+In `psql`, set `won_cast_id` and `lost_cast_id` to the two printed IDs with `\set`,
+then check that each has exactly one result.
+
+```sql
+SELECT cast_id, result, count(*) AS rows_per_cast
+FROM catches
+WHERE cast_id IN (:won_cast_id, :lost_cast_id)
+GROUP BY cast_id, result
+ORDER BY cast_id;
+```
+
+The mocked fight tests delay a save through the next fight, return a receipt for
+the wrong cast, and deliver a late reply after leaving the level. They also expire
+the login during a catch, return a conflict, and let the deadline expire before
+and after the POST. They check the messages, confirmed count and number of catch
+requests through recasting and signing back in.
 
 For a physical check, open the API-hosted game in Chrome and filter the Network tab
 to `/api/casts`. Connect the Oplà, wait for the latency measurement and start the meter.
