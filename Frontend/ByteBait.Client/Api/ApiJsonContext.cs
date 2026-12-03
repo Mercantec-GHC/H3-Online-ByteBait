@@ -32,6 +32,7 @@ internal sealed record AntiforgeryTokenResponse(string Token);
 [JsonSerializable(typeof(EquipmentPriceRequest))]
 [JsonSerializable(typeof(List<AdminLevel>))]
 [JsonSerializable(typeof(RequiredFishRequest))]
+[JsonSerializable(typeof(CatchStats))]
 [JsonSerializable(typeof(PlayerAquarium))]
 [JsonSerializable(typeof(SharedAquarium))]
 [JsonSerializable(typeof(AquariumShare))]

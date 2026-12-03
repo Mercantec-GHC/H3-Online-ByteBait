@@ -56,6 +56,11 @@ public sealed class AdminClient(HttpClient http)
         SendAsync(HttpMethod.Put, $"api/admin/levels/{level.Id}",
             JsonContent.Create(new RequiredFishRequest(requiredFish, level.Version), ApiJsonContext.Default.RequiredFishRequest));
 
+    // ---------- Statistics (S3.8) ----------
+
+    public async Task<CatchStats?> GetCatchStatsAsync() =>
+        await http.GetFromJsonAsync("api/admin/stats/catches", ApiJsonContext.Default.CatchStats);
+
     private async Task<ApiError?> SendAsync(HttpMethod method, string url, HttpContent? content = null)
     {
         try

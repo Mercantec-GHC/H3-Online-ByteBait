@@ -777,16 +777,39 @@ En ændring gælder kun nye kast. Fanget fisk beholder deres vægt og længde, o
 - En ny pris gælder nye køb i hub'en
 - Antal fisk gælder med det samme, også på niveauer, spilleren er i gang med, fordi fremskridtet tælles ud fra fangsterne
 
-#### Statistik (S3.8)
+#### Statistik (S3.8 – lavet)
 
-<!-- FORSLAG | af: @Bmantaz | berører: S3.8 (#37) | ejer: @Juuul999 | status: ikke besluttet -->
-> [!WARNING]
-> **FORSLAG fra Bjarke (@Bmantaz) – ikke besluttet.**
-> Berører S3.8 (#37, Frederik @Juuul999).
+<!-- BESLUTNING | af: @Juuul999 | berører: S3.8 (#37) | bygger på Bjarkes forslag -->
+> [!NOTE]
+> **BESLUTNING fra Frederik (@Juuul999) i S3.8 (#37).** Bygger på Bjarkes forslag. Svaret har også fiskene pr. kastzone, så admin kan sammenligne dem med fangstchancerne. Tallene pr. bane lægger admin-panelet selv sammen fra arterne, fordi en art kun findes på én bane.
 
 | Metode | URL | Beskrivelse |
 |--------|-----|-------------|
-| `GET` | `/api/admin/stats/catches` | Antal fangster pr. art og bane |
+| `GET` | `/api/admin/stats/catches` | Antal fisk på krogen, fanget og mistet pr. art, og sjældenhed pr. kastzone |
+
+```json
+{
+  "species": [
+    { "id": 1, "laneNumber": 1, "laneName": "Nordborg Sø", "name": "Perch", "rarity": "common", "depth": "shallow", "hooked": 42, "caught": 30, "lost": 8 }
+  ],
+  "zones": [
+    { "zone": "red", "common": 9, "rare": 0, "legendary": 0 },
+    { "zone": "yellow", "common": 25, "rare": 7, "legendary": 1 },
+    { "zone": "green", "common": 8, "rare": 4, "legendary": 2 }
+  ]
+}
+```
+
+| Felt | Betydning |
+|------|-----------|
+| `species` | Alle arter, også dem ingen har fået på krogen endnu. Sorteret efter bane, dybde (lavt før dybt) og sjældenhed |
+| `hooked` | Kast, hvor serveren valgte arten. `hooked` minus `caught` og `lost` er fights, der aldrig blev afsluttet |
+| `caught`, `lost` | Hvordan fightene endte. Solgte fisk og fisk i akvariet tæller stadig som fanget |
+| `zones` | Altid tre rækker: `red`, `yellow`, `green`. Antal fisk på krogen af hver sjældenhed ved kast i zonen |
+
+- Intet gemmes til statistikken. Tallene tælles fra `casts` og `catches` ved hvert kald, så de altid passer med fangsterne.
+- Sjældenheden er artens sjældenhed nu. Har admin rettet en arts sjældenhed, tæller dens gamle kast under den nye.
+- Madding hæver chancen for sjældne og legendariske fisk, så tallene pr. zone kan ligge lidt over chancerne uden madding.
 
 ## Oplà over WiFi (S3.9 – backend lavet)
 
