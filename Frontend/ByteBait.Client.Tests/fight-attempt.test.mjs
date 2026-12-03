@@ -8,17 +8,26 @@ const tiltRight = { type: "tilt", direction: "right" };
 const hold = { type: "hold", holding: true };
 const release = { type: "hold", holding: false };
 const yank = { type: "yank" };
+const strengthCases = [[0.8, 58], [1.0, 60], [1.2, 62], [1.5, 65]];
 
-test("a fish swimming left comes closer on a right pull and gets farther away on a left pull", () => {
-    const correct = createFightAttempt("left");
-    const wrong = createFightAttempt("left");
-    assert.equal(correct.distance, 50);
-    assert.equal(wrong.distance, 50);
+for (const [strength, afterFishPull] of strengthCases) {
+    test(`a left-swimming fish with strength ${strength} reels in to 40 or pulls away to ${afterFishPull}`, () => {
+        const correct = createFightAttempt("left", strength);
+        const wrong = createFightAttempt("left", strength);
+        assert.equal(correct.distance, 50);
+        assert.equal(wrong.distance, 50);
 
-    assert.equal(correct.applyInput(tiltRight), null);
-    assert.equal(correct.distance, 40);
-    assert.equal(wrong.applyInput(tiltLeft), null);
-    assert.equal(wrong.distance, 60);
+        assert.equal(correct.applyInput(tiltRight), null);
+        assert.equal(correct.distance, 40);
+        assert.equal(wrong.applyInput(tiltLeft), null);
+        assert.equal(wrong.distance, afterFishPull);
+    });
+}
+
+test("an explicit fight strength must be a finite positive number", () => {
+    for (const invalid of [0, -1, NaN, Infinity, -Infinity, null, "1.2"]) {
+        assert.throws(() => createFightAttempt("left", invalid), RangeError);
+    }
 });
 
 test("a fish swimming right comes closer on a left pull and gets farther away on a right pull", () => {
@@ -69,6 +78,34 @@ test("holding, releasing and yanking leave the swimming fish at the same distanc
         assert.equal(fight.distance, 40);
         assert.equal(fight.outcome, null);
     }
+});
+
+test("four wrong pulls at strength 1.5 stop at 100 and report the loss once", () => {
+    const fight = createFightAttempt("left", 1.5);
+    for (const distance of [65, 80, 95]) {
+        assert.equal(fight.applyInput(tiltLeft), null);
+        assert.equal(fight.distance, distance);
+    }
+    assert.equal(fight.applyInput(tiltLeft), "lost");
+    assert.equal(fight.distance, 100);
+    assert.equal(fight.applyInput(tiltRight), null);
+    assert.equal(fight.update(30000), null);
+    assert.equal(fight.distance, 100);
+});
+
+test("six correct pulls from 58 stop at zero and report the catch once", () => {
+    const fight = createFightAttempt("left", 0.8);
+    assert.equal(fight.applyInput(tiltLeft), null);
+    assert.equal(fight.distance, 58);
+    for (const distance of [48, 38, 28, 18, 8]) {
+        assert.equal(fight.applyInput(tiltRight), null);
+        assert.equal(fight.distance, distance);
+    }
+    assert.equal(fight.applyInput(tiltRight), "caught");
+    assert.equal(fight.distance, 0);
+    assert.equal(fight.applyInput(tiltLeft), null);
+    assert.equal(fight.update(30000), null);
+    assert.equal(fight.distance, 0);
 });
 
 test("only left and right can define a fish direction or move the fish on a tilt", () => {
@@ -162,34 +199,37 @@ test("release followed by yank in one USB read reels in once, including at windo
     }
 });
 
-test("a hold completed by the flee deadline earns the full yank window", () => {
-    const fight = createFightAttempt("left");
-    fight.applyInput(hold, fleeDeadline - 500);
-    fight.update(fleeDeadline);
-    assert.equal(fight.phase, "yankReady");
-    fight.applyInput(yank, fleeDeadline + 3499);
-    assert.equal(fight.distance, 40);
-});
-
-test("missing either deadline costs one step and restarts the swim in the same direction", () => {
-    for (const holdAtMs of [null, fleeDeadline - 499, firstFlee]) {
-        const fight = createFightAttempt("left");
-        if (holdAtMs !== null) fight.applyInput(hold, holdAtMs);
-        fight.update(fleeDeadline - 1);
-        assert.equal(fight.phase, holdAtMs === firstFlee ? "yankReady" : "fleeing");
-        assert.equal(fight.distance, 50);
-
-        // A hold at flee onset earns blue 500 ms later; both paths expire at 19 seconds.
-        fight.applyInput(yank, fleeDeadline);
+for (const [strength, afterFishPull] of strengthCases) {
+    test(`a hold completed at the flee deadline earns a full yank window and reels in 10 at strength ${strength}`, () => {
+        const fight = createFightAttempt("left", strength);
+        fight.applyInput(hold, fleeDeadline - 500);
         fight.update(fleeDeadline);
-        assert.equal(fight.phase, "swimming");
-        assert.equal(fight.fishDirection, "right");
-        assert.equal(fight.distance, 60);
-        fight.update(fleeDeadline + firstTurn);
-        assert.equal(fight.phase, "turnWarning");
-        assert.equal(fight.warningDirection, "left");
-    }
-});
+        assert.equal(fight.phase, "yankReady");
+        fight.applyInput(yank, fleeDeadline + 3499);
+        assert.equal(fight.distance, 40);
+    });
+
+    test(`missing either deadline at strength ${strength} lets the fish pull away to ${afterFishPull} once`, () => {
+        for (const holdAtMs of [null, fleeDeadline - 499, firstFlee]) {
+            const fight = createFightAttempt("left", strength);
+            if (holdAtMs !== null) fight.applyInput(hold, holdAtMs);
+            fight.update(fleeDeadline - 1);
+            assert.equal(fight.phase, holdAtMs === firstFlee ? "yankReady" : "fleeing");
+            assert.equal(fight.distance, 50);
+
+            // A hold at flee onset earns blue 500 ms later; both paths expire at 19 seconds.
+            fight.applyInput(yank, fleeDeadline);
+            assert.equal(fight.distance, afterFishPull);
+            fight.update(fleeDeadline);
+            assert.equal(fight.distance, afterFishPull);
+            assert.equal(fight.phase, "swimming");
+            assert.equal(fight.fishDirection, "right");
+            fight.update(fleeDeadline + firstTurn);
+            assert.equal(fight.phase, "turnWarning");
+            assert.equal(fight.warningDirection, "left");
+        }
+    });
+}
 
 test("a valid yank lands the fish at zero and reports the catch once", () => {
     const fight = createFightAttempt("left");

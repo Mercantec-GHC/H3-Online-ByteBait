@@ -1,5 +1,6 @@
 @* Displays the active fight immediately and updates level progress when the API confirms its result. *@
 @implements IAsyncDisposable
+@using System.Globalization
 @using ByteBait.Client.Casts
 @inject IJSRuntime JS
 @inject CatchClient Catches
@@ -17,7 +18,7 @@
 @if (phase == "fighting")
 {
     <div class="fight-readout">
-        <span>Distance: @distance</span>
+        <span>Distance: @(distance?.ToString(CultureInfo.InvariantCulture))</span>
         <span>Last pull: @(lastPull ?? "—")</span>
     </div>
 }
@@ -52,7 +53,7 @@
     }
     @if (phase != "fighting" && distance is { } currentDistance)
     {
-        <p>Distance: @currentDistance</p>
+        <p>Distance: @currentDistance.ToString(CultureInfo.InvariantCulture)</p>
     }
     @if (phase != "fighting" && lastPull is not null)
     {
@@ -90,7 +91,7 @@
     private Task initialization = Task.CompletedTask;
     private string phase = "loading";
     private string? outcome;
-    private int? distance;
+    private double? distance;
     private string? fightInstruction;
     private string? lastPull;
     private int? lastSubmittedCastId;
@@ -154,7 +155,7 @@
     }
 
     [JSInvokable]
-    public void OnGameState(string nextPhase, string? result, HookedCast? cast, int? fightDistance, string? instruction, string? pull)
+    public void OnGameState(string nextPhase, string? result, HookedCast? cast, double? fightDistance, string? instruction, string? pull)
     {
         if (disposed) return;
         // Claim only the fish that was fighting on this page before processing the terminal callback.

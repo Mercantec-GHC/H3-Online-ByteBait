@@ -265,11 +265,13 @@ from the game database for a level cast. The client includes that `levelId` alon
 attempt and releases USB. Use **Connect USB** on the new screen.
 
 For a level cast the client checks the 201 body for the requested level, a positive cast
-`id` and the server's `fish`. A hook during the bite passes `{ castId, levelId, fish }`
-to `FishingSession.OnGameState`. On level 1, distance updates and the local outcome refer
+`id` and the server's `fish`. A hook during the bite passes `{ castId, levelId, fish, fightStrength }`
+to `FishingSession.OnGameState`. The client reads `gear.fightStrength` from that cast.
+The server has already combined weather and line strength. Older receipts with missing or
+null `gear` use a neutral factor of 1.0. On level 1, distance updates and the local outcome refer
 to that same cast. The fish carries `speciesId`, `name`, `rarity`,
 `weightKg` and `lengthCm`. Its details stay hidden for the fight. With a missing fish,
-a mismatched level or an unreadable receipt, the page shows **Cast saved, but no fish
+a mismatched level, an unreadable receipt or gear without a finite positive strength, the page shows **Cast saved, but no fish
 is available for this cast.** and restarts the meter. Practice hooks carry no fish.
 
 The level cast uses the API from [backend PR #101](https://github.com/Mercantec-GHC/H3-Online-ByteBait/pull/101).
@@ -292,7 +294,10 @@ the game discards the active cast. Choose **Connect USB** to reconnect.
 On `/game?levelId=1`, a successful hook shows **Fight in progress.** and **Distance: 50**
 beside Nordborg Sø. The fish starts swimming left, so a right pull changes the displayed
 distance to 40. The meter stays stopped during the fight. While the fish swims,
-a pull against its direction reels it in by 10 and a pull with it adds 10. After
+a pull against its direction reels it in by 10. A pull with the fish adds
+`10 × fightStrength` to the distance. Each fight uses the strength from its own cast receipt.
+For example, the first wrong pull takes the distance from 50 to 62 at strength 1.2
+or to 58 at strength 0.8. After
 5 seconds of swimming, the model alternates between turn and flee warnings. Each
 warning lasts 2.5 seconds and previews the next action. Side pulls score during swimming.
 Above the canvas, the current instruction, distance and **Last pull** let the player
@@ -314,9 +319,10 @@ for screen readers. The blue arrow and all five blue LEDs follow the same yank w
 
 During a flee the player has 4 seconds to complete 500 ms of confirmed hold. A hold
 already in progress counts from flee onset. Completing the hold opens a 3.5-second
-yank window. A release followed by a yank in the same USB read reels the fish in
-once. A missed hold or yank costs 10 distance. `fight-run.js` feeds frames and gestures
-to `fight-attempt.js` using visible milliseconds since the hook. At 0 the page shows
+yank window. The first yank in that window reels the fish in by 10, even if the release
+and yank arrive in the same USB read. Missing either deadline lets the fish gain the same
+distance as a wrong pull. `fight-run.js` feeds frames and gestures to `fight-attempt.js`
+using visible milliseconds since the hook. At 0 the page shows
 **Fish caught**, and at 100 it shows **Fish lost**. Choose **Cast again** immediately
 to restart the meter while the result is being saved. Switching tabs pauses fight
 time within the rod's original 60-second window.
@@ -360,13 +366,14 @@ to start a fresh session.
 
 ### Physical test handoff for issue 21
 
-The November 29 playtest reached the level-one fight on a physical Oplà. USB, casting
-and hooking worked. The player reported that the distance kept increasing on side
-pulls. Chrome showed **Last pull: Left pull** at distance 70. The physical direction
-of that particular pull is unknown. A physical win and loss with server receipts
-are still outstanding. This branch includes the player-specific grip calibration.
+On December 3, Andreas confirmed that the fight worked on his physical Oplà.
+In the November 29 playtest, Chrome had shown **Last pull: Left pull** at distance
+70 and the player could not identify the direction of that pull. To check a new
+build, compare a deliberate pull with the on-screen direction and record the
+server receipts for a win and a loss.
 
-1. Use the same checkout of the fight branch for both the board and the game.
+1. Use the same revision for the board and the game. For a Test-ByteBait run, use
+   the firmware from the deployed revision.
 2. Upload [the game sketch](../Arduino/bytebait/bytebait.ino) to **Arduino MKR WiFi 1010**
    using USB mode (the default). Hold it still through the yellow-to-green startup
    calibration, then close Serial Monitor so Chrome can open the port.
@@ -510,7 +517,9 @@ Cast tests drive the real game with simulated serial messages and controlled HTT
 responses. Four consecutive level-one casts cover a scared fish, a missed bite,
 a landed fish and a fight lost on timeout. The tests verify the order of hook and
 tilt in one USB read, hold carried from before the bite, local outcomes and cast
-identities. Practice and level 2 still finish at **Fish hooked**. A separate test splits a `HOOK` line
+identities. Two casts in one USB session check that the same left pull shows 62 for the
+first fish and 58 for the next. A separate case checks a fractional distance of 62.5.
+Practice and level 2 still finish at **Fish hooked**. A separate test splits a `HOOK` line
 across a simulated unplug during the bite and a manual reconnection. The suite also
 covers stalled writes, tab switches, timeouts and late receipts across navigation.
 The level-one tests unplug during a hold and after a fight, switch levels during
@@ -530,17 +539,23 @@ Run the browser suite above. It opens the API-hosted game at `https://localhost:
 the game. Chrome checks anonymous and stale-token rejections, one POST per scored
 throw, and the cast ID and fish that reach Blazor after a real 201. The tests print
 the cast IDs for comparison with PostgreSQL. The catch test plays a win and a loss
-on level 1 with the same new player. It checks an initial server count of zero, both
-HTTP 201 receipts and a displayed count of one after each fight. USB input is simulated.
+on level 1 with the same new player. Five right pulls land the first fish. For the loss,
+the test reads `gear.fightStrength` from the second cast and sends enough left pulls
+to reach 100. At strength 0.8 the sixth pull reaches 98 and the seventh loses the fish.
+The test logs each cast's strength, pull count and catch ID. It checks an initial server
+count of zero, both HTTP 201 receipts and a displayed count of one after each fight.
+USB input is simulated.
 In `psql`, set `won_cast_id` and `lost_cast_id` to the two printed IDs with `\set`,
-then check that each has exactly one result.
+then check for one result per cast, the same player and level 1 on both rows. Compare
+the catch IDs and results with the two receipts.
 
 ```sql
-SELECT cast_id, result, count(*) AS rows_per_cast
-FROM catches
-WHERE cast_id IN (:won_cast_id, :lost_cast_id)
-GROUP BY cast_id, result
-ORDER BY cast_id;
+SELECT c.id AS cast_id, c.player_id, c.level_id, k.id AS catch_id, k.result,
+       count(k.id) OVER (PARTITION BY c.id) AS rows_per_cast
+FROM casts AS c
+LEFT JOIN catches AS k ON k.cast_id = c.id
+WHERE c.id IN (:won_cast_id, :lost_cast_id)
+ORDER BY c.id;
 ```
 
 The mocked fight tests delay a save through the next fight, return a receipt for

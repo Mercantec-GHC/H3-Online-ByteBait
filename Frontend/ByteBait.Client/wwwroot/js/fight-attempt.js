@@ -13,15 +13,21 @@ function isSideDirection(direction) {
 
 /**
  * Starts an independent fight with the fish swimming left or right.
+ * The cast's fightStrength scales the distance the fish gains on a wrong pull or missed deadline.
+ * It defaults to neutral strength and must be a finite positive number.
  * update(elapsedMs) and applyInput(event, elapsedMs) return the outcome once,
  * on the call that ends the fight. Both take milliseconds since fight start.
  * Omit the time to reuse the last update. Calls from an earlier instant are ignored.
  * Read the getters after each call to render the current phase and distance.
  */
-export function createFightAttempt(fishDirection) {
+export function createFightAttempt(fishDirection, fightStrength = 1) {
     if (!isSideDirection(fishDirection)) {
         throw new RangeError("Fish direction must be left or right.");
     }
+    if (!Number.isFinite(fightStrength) || fightStrength <= 0) {
+        throw new RangeError("Fight strength must be a finite, positive number.");
+    }
+    const fishPullDistance = distanceRules.step * fightStrength;
     let distance = distanceRules.start;
     let outcome = null;
     let phase = "swimming";
@@ -68,7 +74,7 @@ export function createFightAttempt(fishDirection) {
                 break;
             case "fleeing":
             case "yankReady":
-                finishFlee(atMs, distanceRules.step);
+                finishFlee(atMs, fishPullDistance);
                 break;
         }
     }
@@ -109,7 +115,7 @@ export function createFightAttempt(fishDirection) {
         if (phase !== "swimming" || event?.type !== "tilt" || !isSideDirection(event.direction)) {
             return null;
         }
-        return changeDistance(event.direction === fishDirection ? distanceRules.step : -distanceRules.step);
+        return changeDistance(event.direction === fishDirection ? fishPullDistance : -distanceRules.step);
     }
 
     return {

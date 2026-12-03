@@ -64,7 +64,7 @@ export function createFishingGame(canvas, receiver, scene = "plain") {
         // The float has stopped its loop. Its validated receipt stays on this attempt.
         attempt.run = createFightRun(canvas, receivedAtMs, attempt.deadlineMs, attempt.holding,
             reportFight, drawBackground ?? drawNordborgScene,
-            untilMs => rod?.onColor(untilMs === null ? "off" : "blue", untilMs));
+            untilMs => rod?.onColor(untilMs === null ? "off" : "blue", untilMs), attempt.cast.fightStrength);
     }
 
     return {

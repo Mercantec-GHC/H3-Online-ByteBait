@@ -15,9 +15,10 @@ function detectedPull(event) {
  * The rod's deadline still counts wall time from the original throw. onChange receives
  * the local outcome, distance and instruction on meaningful changes. The rod follows
  * the same yank window as the canvas, including suspension while the tab is hidden.
+ * The cast supplies the server's combined weather and line strength for this fish.
  */
-export function createFightRun(canvas, hookedAtMs, deadlineMs, holding, onChange, drawBackground, onYankWindow) {
-    const fight = createFightAttempt("left");
+export function createFightRun(canvas, hookedAtMs, deadlineMs, holding, onChange, drawBackground, onYankWindow, fightStrength) {
+    const fight = createFightAttempt("left", fightStrength);
     if (holding) fight.applyInput({ type: "hold", holding: true }, 0);
     let originMs = hookedAtMs;
     let hiddenAtMs = null;
