@@ -103,6 +103,11 @@ void motionStartFight() {
 
 void motionStopFight() {
   if (MOTION_TEST_MODE) return;        // in test mode the motions stay on
+  // Release HOLD before resetting the fight state.
+  if (holding) {
+    protocolSendHold(false);
+    lastHoldSent = millis();
+  }
   fight = false;
   resetMotionState();
 }
