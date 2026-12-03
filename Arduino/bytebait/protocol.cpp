@@ -1,6 +1,8 @@
-// Routes controller messages over USB or the optional Sprint 1 WiFi throw probe.
+// Line format and messages. Every line goes through link.* (USB or WiFi), see docs/protocol.md.
+// The optional Sprint 1 WiFi throw probe (WIFI_THROW_PROBE=1) has its own HTTPS code.
 #include "protocol.h"
 #include "config.h"
+#include "link.h"
 #include "leds.h"
 #include "motion.h"
 #include "buzzer.h"
@@ -23,8 +25,9 @@ static void sendErr(const char* code) {
   static unsigned long last = 0;
   if (millis() - last < 1000) return;          // max 1 ERR per second
   last = millis();
-  Serial.print("ERR:");
-  Serial.println(code);
+  char out[16];
+  snprintf(out, sizeof(out), "ERR:%s", code);
+  linkWriteLine(out);
 }
 
 static bool isNumber(const char* s) {
@@ -36,8 +39,9 @@ static bool isNumber(const char* s) {
 
 static void handlePing(const char* n) {
   if (!isNumber(n)) { sendErr("RANGE"); return; }   // n is a counter (docs/protocol.md)
-  Serial.print("PONG:");
-  Serial.println(n);
+  char out[MAX_LINE + 8];
+  snprintf(out, sizeof(out), "PONG:%s", n);
+  linkWriteLine(out);
 }
 
 static void handleLed(const char* color) {
@@ -101,7 +105,7 @@ static void handleMove(const char* arg) {
   if (arg[0] == 0 || arg[1] != ',' || !parseInts(arg + 2, v, 3)) { sendErr("ARGS"); return; }
   int result = motionSetPlayerMove(arg[0], v);
   if (result == MOVE_INVALID) sendErr("RANGE");
-  else if (result == MOVE_APPLIED) Serial.println("CFG:OK");   // the player's calibration is in use
+  else if (result == MOVE_APPLIED) linkWriteLine("CFG:OK");   // the player's calibration is in use
 }
 
 // Handle one complete line from the game. Every command from the game has exactly one argument.
@@ -128,8 +132,8 @@ static void handleLine(char* line) {
 
 void protocolPoll() {
   if (WIFI_THROW_PROBE) return;  // In probe mode Serial is only a diagnostic output.
-  while (Serial.available()) {
-    char c = Serial.read();
+  while (linkAvailable()) {
+    char c = (char)linkRead();
     if (c == '\r') continue;
     if (c == '\n') {
       if (tooLong) sendErr("TOOLONG");
@@ -146,7 +150,7 @@ void protocolBegin() {
 #if WIFI_THROW_PROBE
   WifiThrowProbe::begin();
 #else
-  Serial.println("HELLO:USB:1");
+  linkAnnounce();       // HELLO:<USB|WIFI>:1 is sent by link.cpp as soon as the connection can carry it
 #endif
 }
 
@@ -155,8 +159,9 @@ void protocolSendThrow(int strength) {
 #if WIFI_THROW_PROBE
   WifiThrowProbe::send(strength);
 #else
-  Serial.print("THROW:");
-  Serial.println(strength);
+  char out[12];
+  snprintf(out, sizeof(out), "THROW:%d", strength);
+  linkWriteLine(out);
   motionStartFight();   // after a cast the motions (hook, tilt, hold, yank) take over
 #endif
 }
@@ -165,14 +170,13 @@ void protocolSendThrow(int strength) {
 // Not sent in the WiFi probe build: there Serial is only a log for the throw test.
 void protocolSendHook() {
 #if !WIFI_THROW_PROBE
-  Serial.println("HOOK");
+  linkWriteLine("HOOK");
 #endif
 }
 
 void protocolSendTilt(char dir) {
 #if !WIFI_THROW_PROBE
-  Serial.print("TILT:");
-  Serial.println(dir == 'L' ? "L" : "R");
+  linkWriteLine(dir == 'L' ? "TILT:L" : "TILT:R");
 #else
   (void)dir;
 #endif
@@ -180,7 +184,7 @@ void protocolSendTilt(char dir) {
 
 void protocolSendHold(bool still) {
 #if !WIFI_THROW_PROBE
-  Serial.println(still ? "HOLD:1" : "HOLD:0");
+  linkWriteLine(still ? "HOLD:1" : "HOLD:0");
 #else
   (void)still;
 #endif
@@ -188,7 +192,7 @@ void protocolSendHold(bool still) {
 
 void protocolSendYank() {
 #if !WIFI_THROW_PROBE
-  Serial.println("YANK");
+  linkWriteLine("YANK");
 #endif
 }
 
@@ -199,31 +203,26 @@ static int milli(float g) {
 
 void protocolSendCalRest(float x, float y, float z) {
 #if !WIFI_THROW_PROBE
-  Serial.print("CALREST:");
-  Serial.print(milli(x)); Serial.print(',');
-  Serial.print(milli(y)); Serial.print(',');
-  Serial.println(milli(z));
+  char out[MAX_LINE + 1];
+  snprintf(out, sizeof(out), "CALREST:%d,%d,%d", milli(x), milli(y), milli(z));
+  linkWriteLine(out);
 #endif
 }
 
 void protocolSendCalMove(float up, float hx, float hy, float hz) {
 #if !WIFI_THROW_PROBE
-  Serial.print("CALMOVE:");
-  Serial.print(milli(up)); Serial.print(',');
-  Serial.print(milli(hx)); Serial.print(',');
-  Serial.print(milli(hy)); Serial.print(',');
-  Serial.println(milli(hz));
+  char out[MAX_LINE + 1];
+  snprintf(out, sizeof(out), "CALMOVE:%d,%d,%d,%d", milli(up), milli(hx), milli(hy), milli(hz));
+  linkWriteLine(out);
 #endif
 }
 
 void protocolSendCalFail(const char* step) {
 #if !WIFI_THROW_PROBE
-  Serial.print("CALFAIL:");
-  Serial.println(step);
+  char out[16];
+  snprintf(out, sizeof(out), "CALFAIL:%s", step);
+  linkWriteLine(out);
 #else
   (void)step;
 #endif
 }
-
-// TODO(#38): everything that writes to / reads from Serial here must go through link* (link.h),
-//            so the same messages work over both USB and WiFi.
