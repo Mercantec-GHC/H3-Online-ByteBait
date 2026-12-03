@@ -258,6 +258,61 @@ Ugyldige værdier giver `400` med fejl på feltet (`errors.rightSideG` osv.).
 | `GET` | `/api/lanes` | De fire baner med niveauer, krav (antal fisk), spillerens fremskridt og om banen er låst op |
 | `GET` | `/api/lanes/{laneId}/weather` | Det aktuelle vejr i banens by (cachet pr. by) og vejrets effekter på spillet (S3.4), se nedenfor |
 
+#### Baner og niveauer (S3.2 – backend lavet)
+
+<!-- BESLUTNING | af: @Bmantaz | berører: S3.2 (#31, Andreas @Zikka1987), S2.5 (#21) | ejer af beslutningen: @Bmantaz (S3.2, #31) -->
+> [!NOTE]
+> **BESLUTNING fra Bjarke (@Bmantaz) i S3.2 (#31).** Påvirker spillets banevalg (#31, Andreas @Zikka1987) og fighten (#21).
+> Oplåsning sker **trin for trin**, og **serveren afviser** et låst niveau:
+> - Bane 1, niveau 1 er altid åben.
+> - Niveau 2 åbner, når niveau 1 på samme bane er klaret.
+> - En bane åbner, når banen med nummeret lige før er klaret (begge niveauer).
+> - `POST /api/levels/{levelId}/start` og `POST /api/casts` med `levelId` på et låst niveau giver `409` med `title: "Level is locked"`. Et øvekast uden `levelId` virker altid.
+>
+> Fremskridtet gemmes ikke, men tælles fra spillerens fangede fisk (se [datamodellen](data-model.md)). Hæver admin kravet på et klaret niveau, kan det næste niveau derfor blive låst igen.
+
+`GET /api/lanes` kræver login. Svaret er banerne sorteret efter nummer, med spillerens fremskridt på hvert niveau:
+
+```json
+[
+  {
+    "id": 1,
+    "number": 1,
+    "name": "Nordborg Sø",
+    "city": "Nordborg",
+    "unlocked": true,
+    "completed": false,
+    "levels": [
+      { "id": 1, "number": 1, "requiredFish": 5, "caughtFish": 5, "completed": true, "unlocked": true },
+      { "id": 2, "number": 2, "requiredFish": 5, "caughtFish": 1, "completed": false, "unlocked": true }
+    ]
+  },
+  {
+    "id": 2,
+    "number": 2,
+    "name": "Gudenåen",
+    "city": "Silkeborg",
+    "unlocked": false,
+    "completed": false,
+    "levels": [
+      { "id": 3, "number": 1, "requiredFish": 7, "caughtFish": 0, "completed": false, "unlocked": false },
+      { "id": 4, "number": 2, "requiredFish": 8, "caughtFish": 0, "completed": false, "unlocked": false }
+    ]
+  }
+]
+```
+
+| Felt | Betydning |
+|------|-----------|
+| `unlocked` (bane) | Banen før er klaret. Bane 1 er altid åben |
+| `completed` (bane) | Alle banens niveauer er klaret |
+| `levels[].id` | Det `levelId`, spillet sender til `POST /api/levels/{levelId}/start` og `POST /api/casts` |
+| `levels[].caughtFish` | Fangede fisk på niveauet (mistede tæller ikke, solgte og gemte tæller stadig) |
+| `levels[].completed` | `caughtFish` ≥ `requiredFish` |
+| `levels[].unlocked` | Banen er åben, og niveauet før på banen er klaret. Niveau 1 er åben, når banen er |
+
+Spillet kan hente listen igen efter en fangst, hvor `progress.completed` blev `true`, for at se, om næste niveau eller bane er åbnet.
+
 #### Vejr pr. bane (S2.9 – lavet)
 
 `GET /api/lanes/{laneId}/weather`
@@ -381,7 +436,9 @@ Endpoints kræver login og antiforgery-token (S2.13). De arbejder altid på den 
 | `caughtFish` | number | Antal fisk, spilleren har fanget på niveauet (mistede fisk tæller ikke) |
 | `completed` | boolean | `true`, når `caughtFish` ≥ `requiredFish` |
 
-**Fejl:** `404` hvis niveauet ikke findes.
+**Fejl:**
+- `404` hvis niveauet ikke findes
+- `409` med `title: "Level is locked"`, hvis spilleren ikke har låst niveauet op endnu (S3.2, se [Baner og niveauer](#baner-og-niveauer-s32--backend-lavet))
 
 #### Kast på et niveau
 
@@ -397,7 +454,9 @@ Endpoints kræver login og antiforgery-token (S2.13). De arbejder altid på den 
 ```
 
 - `levelId` er valgfrit, så kast uden niveau (som i sprint 1) stadig virker. Kun et kast med `levelId` kan ende i en fangst.
-- **Fejl:** `400` med `errors.levelId`, hvis niveauet ikke findes.
+- **Fejl:**
+  - `400` med `errors.levelId`, hvis niveauet ikke findes
+  - `409` med `title: "Level is locked"`, hvis spilleren ikke har låst niveauet op endnu (S3.2)
 
 **Response `201 Created`** for et kast på et niveau (S2.8):
 
