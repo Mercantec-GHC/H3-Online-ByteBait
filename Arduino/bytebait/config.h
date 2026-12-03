@@ -109,8 +109,9 @@ const unsigned long BUZZ_SLIDE_STEP_MS = 30; // the falling pitch changes this o
 // live in arduino_secrets.h (never in git).
 // Communication uses a secure WebSocket (WSS).
 
-const unsigned long LINK_USB_WAIT_MS = 5000; // Startup window for USB and forced WiFi selection
-const uint8_t LINK_FORCE_WIFI_PAD = 0;      // Touch pad 0 during startup to force WiFi
+const unsigned long LINK_USB_WAIT_MS = 5000;  // Maximum startup window
+const unsigned long LINK_USB_READY_MS = 1000; // Minimum startup window when Serial is active
+const uint8_t LINK_FORCE_WIFI_PAD = 0;         // Touch pad 0 during startup to force WiFi
 
 const unsigned long WIFI_JOIN_TIMEOUT_MS = 10000; // WiFi network connection timeout
 const unsigned long WIFI_RETRY_MS = 5000;         // Delay between connection attempts

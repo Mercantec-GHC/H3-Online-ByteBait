@@ -29,12 +29,17 @@ void linkBegin() {
 
   unsigned long t = millis();
 
-  // Allow the user to force WiFi during startup.
   while (millis() - t < LINK_USB_WAIT_MS) {
     hwButtonsUpdate();
 
+    // Allow forced WiFi during startup.
     if (hwTouch(LINK_FORCE_WIFI_PAD)) {
       forcedWifi = true;
+      break;
+    }
+
+    // Continue earlier when USB is ready.
+    if (Serial && millis() - t >= LINK_USB_READY_MS) {
       break;
     }
 
