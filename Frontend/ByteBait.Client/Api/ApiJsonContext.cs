@@ -7,6 +7,7 @@ using ByteBait.Client.Admin;
 using ByteBait.Client.Aquarium;
 using ByteBait.Client.Hub;
 using ByteBait.Client.Opla;
+using ByteBait.Client.Weather;
 
 namespace ByteBait.Client.Api;
 
@@ -39,4 +40,7 @@ internal sealed record AntiforgeryTokenResponse(string Token);
 [JsonSerializable(typeof(KeepFishRequest))]
 [JsonSerializable(typeof(OplaTokenStatus))]
 [JsonSerializable(typeof(OplaToken))]
+[JsonSerializable(typeof(List<AdminLaneWeather>))]
+[JsonSerializable(typeof(WeatherOverrideRequest))]
+[JsonSerializable(typeof(LaneWeather))]
 internal partial class ApiJsonContext : JsonSerializerContext { }

@@ -240,6 +240,13 @@ code {
     padding-bottom: 0.3rem;
 }
 
+/* The quick weather buttons on the Weather page, wrapping on a phone */
+.weather-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
 .balance-number {
     width: 7rem;
 }

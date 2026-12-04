@@ -1,4 +1,5 @@
 // The admin panel's calls to /api/admin (see docs/api-contract.md, "Admin")
+using System.Net;
 using System.Net.Http.Json;
 using ByteBait.Client.Api;
 
@@ -60,6 +61,28 @@ public sealed class AdminClient(HttpClient http)
 
     public async Task<CatchStats?> GetCatchStatsAsync() =>
         await http.GetFromJsonAsync("api/admin/stats/catches", ApiJsonContext.Default.CatchStats);
+
+    // ---------- Weather override (only on Test-ByteBait) ----------
+
+    // Null when the server doesn't allow overrides: Main-ByteBait answers 404, as if the endpoint wasn't there
+    public async Task<List<AdminLaneWeather>?> GetWeatherAsync()
+    {
+        using var response = await http.GetAsync("api/admin/weather");
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.ListAdminLaneWeather) ?? [];
+    }
+
+    // The two below return null when it worked
+    public Task<ApiError?> SetWeatherAsync(WeatherOverrideForm form) =>
+        SendAsync(HttpMethod.Put, $"api/admin/weather/{form.LaneId}",
+            JsonContent.Create(form.ToRequest(), ApiJsonContext.Default.WeatherOverrideRequest));
+
+    public Task<ApiError?> RemoveWeatherAsync(int laneId) => SendAsync(HttpMethod.Delete, $"api/admin/weather/{laneId}");
 
     private async Task<ApiError?> SendAsync(HttpMethod method, string url, HttpContent? content = null)
     {

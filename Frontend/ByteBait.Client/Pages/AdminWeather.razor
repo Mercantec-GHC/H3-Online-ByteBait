@@ -1,0 +1,225 @@
+@* Set the weather on a lane by hand, so the weather's effects can be shown whatever the weather is outside.
+   Only on Test-ByteBait: Main-ByteBait answers 404, and the page says so. Only for players with the admin role,
+   and the API checks the role again on every call. *@
+@page "/admin/weather"
+@attribute [Authorize(Roles = Roles.Admin)]
+@inject AdminClient AdminApi
+
+<PageTitle>Weather | Admin | ByteBait</PageTitle>
+
+<main class="admin-page">
+    <AdminNav />
+    <h1>Weather</h1>
+
+    @if (notAvailable)
+    {
+        <p class="admin-warning">Weather override is only available on Test-ByteBait.</p>
+    }
+    else
+    {
+        @if (loadFailed)
+        {
+            <div class="admin-load-error" role="alert">
+                <p class="account-error">
+                    @(lanes is null ? "Couldn't load the weather." : "Couldn't load the latest weather, so the page may be out of date.")
+                </p>
+                <button type="button" @onclick="LoadAsync" disabled="@sending">Try again</button>
+            </div>
+        }
+
+        @if (lanes is null)
+        {
+            @if (!loadFailed)
+            {
+                <p>Loading weather…</p>
+            }
+        }
+        else
+        {
+            <p>
+                Set the weather on a lane by hand to show what the weather does to the game. The game and the fish
+                picker use it from the next cast. It stays until you go back to the real weather or the server restarts.
+            </p>
+
+            <RowSaveMessage Message="@message" Error="error" />
+
+            <div class="table-scroll">
+                <table>
+                    <caption>Weather per lane</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Lane</th>
+                            <th scope="col">Real weather</th>
+                            <th scope="col">Override</th>
+                            <th scope="col">In the game</th>
+                            <th scope="col"><span class="visually-hidden">Actions</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var lane in lanes)
+                        {
+                            var used = lane.Override ?? lane.Real;
+                            <tr>
+                                <th scope="row">@lane.LaneId. @lane.City</th>
+                                <td>@(lane.Real is null ? "No weather from Open-Meteo yet" : lane.Real.Describe() + (lane.Real.Stale ? " (old)" : ""))</td>
+                                <td>@(lane.Override?.Describe() ?? "–")</td>
+                                <td>@(used?.Effects.Describe() ?? "No effect")</td>
+                                <td class="row-actions">
+                                    @if (lane.Override is not null)
+                                    {
+                                        <button type="button" @onclick="() => RemoveAsync(lane)" disabled="@sending">Use real weather</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <section aria-labelledby="override-heading">
+                <h2 id="override-heading">Set the weather</h2>
+
+                <EditForm Model="form" OnValidSubmit="SaveAsync" FormName="weather" class="species-form">
+                    <DataAnnotationsValidator />
+
+                    <label for="lane">Lane</label>
+                    <select id="lane" value="@form.LaneId" @onchange="LaneChanged">
+                        @foreach (var lane in lanes)
+                        {
+                            <option value="@lane.LaneId">@lane.LaneId. @lane.City</option>
+                        }
+                    </select>
+
+                    <span>Quick choice</span>
+                    <div class="weather-presets">
+                        @foreach (var preset in WeatherOverrideForm.Presets)
+                        {
+                            <button type="button" @onclick="() => form.Use(preset)">@preset.Name</button>
+                        }
+                    </div>
+
+                    <label for="temperature">Temperature (°C)</label>
+                    <InputNumber id="temperature" @bind-Value="form.Temperature" step="0.1" />
+                    <ValidationMessage For="() => form.Temperature" />
+                    <ApiFieldErrors Error="error" Field="temperature" />
+
+                    <label for="wind">Wind (m/s)</label>
+                    <InputNumber id="wind" @bind-Value="form.WindSpeed" step="0.1" />
+                    <ValidationMessage For="() => form.WindSpeed" />
+                    <ApiFieldErrors Error="error" Field="windSpeed" />
+
+                    <label for="gusts">Gusts (m/s)</label>
+                    <InputNumber id="gusts" @bind-Value="form.WindGusts" step="0.1" />
+                    <ValidationMessage For="() => form.WindGusts" />
+                    <ApiFieldErrors Error="error" Field="windGusts" />
+
+                    <label for="precipitation">Precipitation (mm)</label>
+                    <InputNumber id="precipitation" @bind-Value="form.Precipitation" step="0.1" />
+                    <ValidationMessage For="() => form.Precipitation" />
+                    <ApiFieldErrors Error="error" Field="precipitation" />
+
+                    <label for="code">Weather code (WMO)</label>
+                    <div>
+                        <InputNumber id="code" @bind-Value="form.WeatherCode" step="1" aria-describedby="code-text" />
+                        <span id="code-text">@WeatherCodes.Describe(form.WeatherCode)</span>
+                    </div>
+                    <ValidationMessage For="() => form.WeatherCode" />
+                    <ApiFieldErrors Error="error" Field="weatherCode" />
+
+                    <label for="day">Daylight</label>
+                    <InputCheckbox id="day" @bind-Value="form.IsDay" />
+
+                    <div class="species-form-buttons">
+                        <button type="submit" disabled="@sending">@(sending ? "Saving…" : "Set weather")</button>
+                    </div>
+                </EditForm>
+
+                <p>
+                    Wind from 6 m/s makes the green zone 75 %, and from 11 m/s 50 %. Rain (over 0.1 mm or a rain code)
+                    makes the fish bite sooner. Storm (wind from 14 m/s or code 95–99) gives bigger fish and harder fights.
+                </p>
+            </section>
+        }
+    }
+</main>
+
+@code {
+    private List<AdminLaneWeather>? lanes;
+    private readonly WeatherOverrideForm form = new();
+    private bool notAvailable;
+    private bool loadFailed;
+    private bool sending;
+    private string? message;
+    private ApiError? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        FillFormFromLane();
+    }
+
+    private async Task LoadAsync()
+    {
+        loadFailed = false;
+        try
+        {
+            lanes = await AdminApi.GetWeatherAsync();
+            notAvailable = lanes is null;
+        }
+        catch (Exception ex) when (ApiError.IsConnectionError(ex))
+        {
+            loadFailed = true;
+        }
+    }
+
+    private void LaneChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var laneId))
+        {
+            form.LaneId = laneId;
+            FillFormFromLane();
+        }
+    }
+
+    // The form starts from the weather the lane has in the game now
+    private void FillFormFromLane()
+    {
+        var lane = lanes?.FirstOrDefault(l => l.LaneId == form.LaneId);
+        if ((lane?.Override ?? lane?.Real) is { } weather)
+        {
+            form.Use(weather);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        sending = true;
+        message = null;
+        error = await AdminApi.SetWeatherAsync(form);
+        if (error is null)
+        {
+            message = $"The weather on lane {form.LaneId} is set.";
+            await LoadAsync();
+        }
+
+        sending = false;
+    }
+
+    private async Task RemoveAsync(AdminLaneWeather lane)
+    {
+        sending = true;
+        message = null;
+        error = await AdminApi.RemoveWeatherAsync(lane.LaneId);
+        if (error is null)
+        {
+            message = $"Lane {lane.LaneId} uses the real weather again.";
+            await LoadAsync();
+            if (lane.LaneId == form.LaneId)
+            {
+                FillFormFromLane();
+            }
+        }
+
+        sending = false;
+    }
+}
