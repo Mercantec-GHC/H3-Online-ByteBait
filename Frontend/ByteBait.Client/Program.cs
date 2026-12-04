@@ -9,6 +9,7 @@ using ByteBait.Client.Aquarium;
 using ByteBait.Client.Casts;
 using ByteBait.Client.Hub;
 using ByteBait.Client.Opla;
+using ByteBait.Client.Weather;
 using Microsoft.AspNetCore.Components.Authorization;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
@@ -35,5 +36,8 @@ builder.Services.AddScoped<HubClient>();
 
 // The Oplà's WiFi token (S3.9)
 builder.Services.AddScoped<OplaWifiClient>();
+
+// The lane's weather in the game (S3.3/S3.4)
+builder.Services.AddScoped<WeatherClient>();
 
 await builder.Build().RunAsync();

@@ -75,6 +75,49 @@ public class ClientWeatherTests
             new WeatherEffects(true, true, true, 0.5, 0.5, 1.25, 1.5).Describe());
     }
 
+    // ---------- The weather in the game ----------
+
+    private const string StormJson = """
+        {"laneId":1,"city":"Nordborg","temperature":7,"windSpeed":16,"windGusts":25,"precipitation":4,"weatherCode":95,
+         "isDay":false,"observedAt":"2026-12-04T18:19:57Z","stale":false,"overridden":true,
+         "effects":{"windy":true,"rain":true,"storm":true,"greenZoneScale":0.5,"biteWaitScale":0.5,"biteWindowScale":1.25,"fightStrength":1.5}}
+        """;
+
+    [Fact]
+    public async Task Game_reads_the_lane_weather_and_passes_its_effects_on()
+    {
+        var client = new WeatherClient(new FakeApi(Answer(HttpStatusCode.OK, StormJson)).Client);
+
+        var weather = await client.GetAsync(1, CancellationToken.None);
+
+        Assert.NotNull(weather);
+        Assert.True(weather.Overridden);
+        Assert.Equal(new GameWeather(IsDay: false, Windy: true, Rain: true, Storm: true, 0.5, 0.5, 1.25), weather.ForGame());
+    }
+
+    // 503 when Open-Meteo never answered: the game plays in clear weather instead of failing
+    [Fact]
+    public async Task No_weather_from_the_server_gives_null()
+    {
+        var unavailable = new WeatherClient(new FakeApi(Answer(HttpStatusCode.ServiceUnavailable, """{"title":"Weather unavailable"}""")).Client);
+        var timeout = new WeatherClient(new FakeApi(TimesOut).Client);
+
+        Assert.Null(await unavailable.GetAsync(1, CancellationToken.None));
+        Assert.Null(await timeout.GetAsync(1, CancellationToken.None));
+    }
+
+    // The game is only told about a change, so a new observedAt with the same weather doesn't redraw the scene
+    [Fact]
+    public void Same_effects_give_the_same_game_weather()
+    {
+        var effects = new WeatherEffects(false, false, false, 1, 1, 1, 1);
+        var earlier = new LaneWeather(1, "Nordborg", 0.2, 1.4, 2.8, 0, 3, false, DateTime.UtcNow.AddMinutes(-10), false, false, effects);
+        var later = earlier with { Temperature = 0.5, ObservedAt = DateTime.UtcNow };
+
+        Assert.Equal(earlier.ForGame(), later.ForGame());
+        Assert.NotEqual(earlier.ForGame(), (later with { IsDay = true }).ForGame());
+    }
+
     [Fact]
     public void Weather_is_described_with_dots_on_a_Danish_machine()
     {

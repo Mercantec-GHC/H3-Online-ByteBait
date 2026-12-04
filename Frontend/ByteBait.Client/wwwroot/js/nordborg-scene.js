@@ -4,7 +4,12 @@
  */
 import { drawFishingRod } from "./fishing-rod.js";
 
-const sky = "#accfd9", haze = "#d2dfcf", cloud = "#e7ead7";
+// The sky in clear weather, under rain clouds and in a storm (S3.4). The weather layer below adds the rest.
+const skies = {
+    clear: { sky: "#accfd9", haze: "#d2dfcf", cloud: "#e7ead7" },
+    rain: { sky: "#8f9fa5", haze: "#aab4ae", cloud: "#c4c9c1" },
+    storm: { sky: "#4a5560", haze: "#5e6a70", cloud: "#7a8489" },
+};
 const hill = "#84a596", meadow = "#a7b482", willow = "#758f71";
 const leaves = "#517563", shade = "#345955", reeds = "#9d9f71";
 const shallows = "#82a99e", water = "#497a80", deep = "#3d6972";
@@ -58,7 +63,7 @@ function drawCastle(context) {
 }
 
 /** Paint one complete background. The centre stays quiet around the float at (160, 108). */
-function drawNordborgBackground(context) {
+function drawNordborgBackground(context, { sky, haze, cloud } = skies.clear) {
     context.fillStyle = sky;
     context.fillRect(0, 0, 320, 74);
     fillProfile(context, haze, 74, [[0, 55], [50, 53], [111, 58], [162, 49], [220, 50], [269, 42], [320, 46]]);
@@ -133,8 +138,124 @@ function drawNordborgBackground(context) {
     drawStrokes(context, water, [[4, 156, 35], [61, 165, 18], [109, 154, 31], [183, 170, 23], [251, 157, 29], [300, 174, 14]]);
 }
 
-/** Compose the view in paint order. The caller adds the current float signal on top. */
-export function drawNordborgScene(context) {
-    drawNordborgBackground(context);
+// ---------- Weather (S3.4) ----------
+// The lane's weather from the server ({ isDay, windy, rain, storm }) changes the view. Every layer is drawn
+// from fixed positions, so the same weather always looks the same, and the box around the float stays clear,
+// so the nibble and bite are as easy to see as in clear weather.
+
+const floatBox = { left: 144, right: 176, top: 86, bottom: 122 };
+const nearFloat = (x, y, width = 1, height = 1) =>
+    x < floatBox.right && x + width > floatBox.left && y < floatBox.bottom && y + height > floatBox.top;
+
+// A small fixed pseudo-random sequence (no Math.random), so the rain doesn't jump each time the scene is drawn
+function* positions(seed, count) {
+    // Park-Miller: the products stay below 2^53, so they are exact in JavaScript numbers
+    let value = seed;
+    for (let i = 0; i < count; i++) {
+        value = (value * 16807) % 2147483647;
+        const x = value % 320;
+        value = (value * 16807) % 2147483647;
+        yield [x, value % 180];
+    }
+}
+
+// White crests on the lake. A storm has more and longer ones.
+function drawWhitecaps(context, storm) {
+    const crests = [
+        [14, 88, 6], [52, 96, 5], [96, 84, 7], [120, 100, 5], [196, 90, 6], [232, 98, 7], [274, 86, 5], [300, 104, 6],
+        [24, 118, 7], [70, 128, 5], [112, 140, 6], [206, 122, 7], [248, 136, 5], [290, 124, 6],
+        [40, 152, 6], [150, 160, 7], [230, 166, 6], [280, 150, 5],
+    ];
+    context.fillStyle = "#e9f2ea";
+    for (const [x, y, width] of crests.slice(0, storm ? crests.length : 12)) {
+        const length = storm ? width + 3 : width;
+        if (nearFloat(x - 1, y, length + 2, 2)) continue;
+        context.fillRect(x, y, length, 1);
+        context.fillRect(x + 1, y - 1, Math.max(1, length - 3), 1);
+    }
+}
+
+// Long thin clouds racing across the sky in strong wind
+function drawWindClouds(context, color) {
+    context.fillStyle = color;
+    for (const [x, y, width] of [[8, 10, 38], [70, 6, 52], [150, 28, 30], [226, 9, 46], [270, 30, 34], [30, 40, 26]]) {
+        context.fillRect(x, y, width, 1);
+        context.fillRect(x + 6, y + 1, width - 12, 1);
+    }
+}
+
+// Slanted streaks, blown to the left. Storm rain is denser and longer.
+function drawRain(context, storm) {
+    const length = storm ? 6 : 4;
+    context.fillStyle = storm ? "#b9c7cf" : "#d2dde2";
+    for (const [x, y] of positions(storm ? 77 : 31, storm ? 170 : 90)) {
+        if (nearFloat(x - length, y, length + 1, length)) continue;
+        for (let step = 0; step < length; step++) context.fillRect(x - step, y + step, 1, 1);
+    }
+    // Small rings where the drops hit the lake
+    context.fillStyle = "#9cc0bb";
+    for (const [x, y] of positions(storm ? 5 : 9, storm ? 30 : 18)) {
+        const waterY = 80 + (y % 95);
+        if (nearFloat(x - 2, waterY, 5, 1)) continue;
+        context.fillRect(x - 2, waterY, 5, 1);
+    }
+}
+
+// One forked bolt from the clouds down behind the trees on the right
+function drawLightning(context) {
+    const bolt = [[262, 0], [258, 10], [264, 14], [256, 28], [261, 31], [254, 46]];
+    for (const [color, offset] of [["#c9b8ff", 1], ["#fff8d2", 0]]) {
+        context.fillStyle = color;
+        for (let i = 1; i < bolt.length; i++) {
+            const [x1, y1] = bolt[i - 1];
+            const [x2, y2] = bolt[i];
+            const steps = Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1));
+            for (let s = 0; s <= steps; s++) {
+                context.fillRect(Math.round(x1 + (x2 - x1) * s / steps) + offset, Math.round(y1 + (y2 - y1) * s / steps), 1, 1);
+            }
+        }
+    }
+    context.fillStyle = "#fff8d2";
+    context.fillRect(256, 28, 2, 1);
+    context.fillRect(252, 36, 4, 1);
+}
+
+// Dark blue over everything. The moon and stars only show when the sky is clear.
+function drawNight(context, clearSky) {
+    context.fillStyle = "rgba(8, 16, 46, 0.58)";
+    context.fillRect(0, 0, 320, 180);
+    if (!clearSky) return;
+
+    context.fillStyle = "#f3f0d2";
+    for (const [x, y] of [[12, 8], [34, 22], [62, 12], [104, 6], [126, 30], [190, 10], [214, 26], [240, 6], [286, 16], [308, 34]]) {
+        context.fillRect(x, y, 1, 1);
+    }
+    // A pixel moon with its reflection on the lake
+    context.fillRect(46, 8, 6, 1);
+    context.fillRect(44, 9, 10, 6);
+    context.fillRect(46, 15, 6, 1);
+    context.fillStyle = "#c9c6ad";
+    context.fillRect(47, 11, 2, 2);
+    context.fillStyle = "#8f9a93";
+    for (const [x, y, width] of [[42, 80, 14], [44, 86, 10], [46, 93, 6], [47, 101, 4]]) context.fillRect(x, y, width, 1);
+}
+
+/**
+ * Compose the view in paint order. The caller adds the current float signal on top.
+ * weather is the lane's weather ({ isDay, windy, rain, storm }); without it the view is a clear day.
+ */
+export function drawNordborgScene(context, weather = null) {
+    const { isDay = true, windy = false, rain = false, storm = false } = weather ?? {};
+    const sky = storm ? skies.storm : rain ? skies.rain : skies.clear;
+
+    drawNordborgBackground(context, sky);
+    if (windy || storm) {
+        drawWindClouds(context, storm ? "#3b444d" : sky.haze);
+        drawWhitecaps(context, storm);
+    }
+    if (rain || storm) drawRain(context, storm);
     drawFishingRod(context);
+    if (!isDay) drawNight(context, !rain && !storm);
+    // Last, so the bolt lights up the night too. It is far from the rod, so it never covers it.
+    if (storm) drawLightning(context);
 }

@@ -4,23 +4,42 @@
  */
 const nibbleMs = 800;
 const pauseAfterNibbleMs = 900;
-const phases = [
-    { state: "waiting", durationMs: 1500 },
-    { state: "nibble", durationMs: nibbleMs },
-    { state: "waiting", durationMs: pauseAfterNibbleMs },
-    { state: "nibble", durationMs: nibbleMs },
-    { state: "waiting", durationMs: pauseAfterNibbleMs },
-    { state: "bite", durationMs: 1500 },
-];
+const firstWaitMs = 1500;
+const biteMs = 1500;
 
-export const hookDurationMs = phases.reduce((total, phase) => total + phase.durationMs, 0);
+/**
+ * The phases in the lane's weather (S3.4). Rain makes the fish bite sooner: the server's biteWaitScale (0.5)
+ * shortens the waits before and between the nibbles, and biteWindowScale (1.25) makes the bite last longer.
+ * The nibbles themselves keep their length, so they are as easy to see as in clear weather.
+ */
+function phasesFor({ biteWaitScale = 1, biteWindowScale = 1 } = {}) {
+    for (const scale of [biteWaitScale, biteWindowScale]) {
+        if (!Number.isFinite(scale) || scale <= 0) throw new RangeError("A bite scale must be a positive number.");
+    }
+    const wait = ms => Math.round(ms * biteWaitScale);
+    return [
+        { state: "waiting", durationMs: wait(firstWaitMs) },
+        { state: "nibble", durationMs: nibbleMs },
+        { state: "waiting", durationMs: wait(pauseAfterNibbleMs) },
+        { state: "nibble", durationMs: nibbleMs },
+        { state: "waiting", durationMs: wait(pauseAfterNibbleMs) },
+        { state: "bite", durationMs: Math.round(biteMs * biteWindowScale) },
+    ];
+}
+
+const totalMs = phases => phases.reduce((total, phase) => total + phase.durationMs, 0);
+
+// The length of a cast in clear weather
+export const hookDurationMs = totalMs(phasesFor());
 
 /**
  * Creates an independent attempt. Call update(elapsedMs) to read the phase or
  * hook(elapsedMs) to apply a pull. Both take milliseconds since this attempt
  * started and return its current state. Its first outcome lasts for the cast.
+ * The optional weather effects ({ biteWaitScale, biteWindowScale }) change the timing.
  */
-export function createHookAttempt() {
+export function createHookAttempt(effects) {
+    const phases = phasesFor(effects);
     let outcome = null;
 
     function update(elapsedMs) {
@@ -49,5 +68,5 @@ export function createHookAttempt() {
         return outcome ?? state;
     }
 
-    return { update, hook };
+    return { update, hook, durationMs: totalMs(phases) };
 }

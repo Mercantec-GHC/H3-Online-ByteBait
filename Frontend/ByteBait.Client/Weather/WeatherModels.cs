@@ -63,7 +63,17 @@ public sealed record LaneWeather(
     public string Describe() => string.Create(CultureInfo.InvariantCulture,
         $"{WeatherCodes.Describe(WeatherCode)}, {Temperature:0.#} °C, wind {WindSpeed:0.#} m/s (gusts {WindGusts:0.#}), " +
         $"{Precipitation:0.#} mm, {(IsDay ? "day" : "night")}");
+
+    // What the game's JavaScript needs (fishing-game.js, setWeather)
+    public GameWeather ForGame() => new(
+        IsDay, Effects.Windy, Effects.Rain, Effects.Storm,
+        Effects.GreenZoneScale, Effects.BiteWaitScale, Effects.BiteWindowScale);
 }
+
+// Sent to the game: the scene follows IsDay, Windy, Rain and Storm, the casting meter GreenZoneScale and the bite
+// the two bite scales. A record, so the game is only told when something actually changed.
+public sealed record GameWeather(
+    bool IsDay, bool Windy, bool Rain, bool Storm, double GreenZoneScale, double BiteWaitScale, double BiteWindowScale);
 
 public static class WeatherCodes
 {

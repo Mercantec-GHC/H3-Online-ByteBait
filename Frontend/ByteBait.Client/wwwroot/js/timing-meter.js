@@ -10,6 +10,26 @@ const zones = [
     { start: 0.8, name: "red" },
 ];
 
+/**
+ * The zones in the lane's weather. Wind makes the green zone narrower around the centre (the server's
+ * greenZoneScale: 1, 0.75 or 0.5), and the yellow zones take over what green loses. Red never changes.
+ */
+export function zonesFor(greenZoneScale = 1) {
+    if (!Number.isFinite(greenZoneScale) || greenZoneScale <= 0 || greenZoneScale > 1) {
+        throw new RangeError("The green zone scale must be a number above 0 and at most 1.");
+    }
+    if (greenZoneScale === 1) return zones;
+
+    const half = 0.1 * greenZoneScale;
+    return [
+        { start: 0, name: "red" },
+        { start: 0.2, name: "yellow" },
+        { start: 0.5 - half, name: "green" },
+        { start: 0.5 + half, name: "yellow" },
+        { start: 0.8, name: "red" },
+    ];
+}
+
 const colors = { red: "#ed625d", yellow: "#f1c553", green: "#60bd82" };
 const centerX = 160;
 const centerY = 138;
@@ -25,12 +45,12 @@ function angleAt(position) {
 }
 
 /** Returns the zone starting at or before the position, including both meter endpoints. */
-export function getZone(position) {
+export function getZone(position, greenZoneScale = 1) {
     if (!Number.isFinite(position) || position < 0 || position > 1) {
         throw new RangeError("The meter position must be a number between 0 and 1.");
     }
 
-    return zones.findLast(zone => zone.start <= position).name;
+    return zonesFor(greenZoneScale).findLast(zone => zone.start <= position).name;
 }
 
 /** Keep the last frame at or before the cutoff: it was still visible when the window opened. */
@@ -56,7 +76,7 @@ export function readMeterAt(canvas, targetMs) {
 
     trimHistory(meter.history, nowMs);
     const frame = meter.history.findLast(entry => entry.frameTimestampMs <= targetMs);
-    return frame ? { ...frame, zone: getZone(frame.position) } : null;
+    return frame ? { ...frame, zone: getZone(frame.position, meter.greenZoneScale) } : null;
 }
 
 /** Immediately sends the live zone (or "off"), then reports changes until unsubscribed. */
@@ -71,8 +91,9 @@ export function subscribeZone(canvas, listener) {
     return () => meter.listeners.delete(listener);
 }
 
-/** Restores the backdrop, then draws the five zones and the needle at the normalized position. */
-export function drawTimingMeter(canvas, position = 0, backdrop = null) {
+/** Restores the backdrop, then draws the five zones (green as wide as the weather allows) and the needle. */
+export function drawTimingMeter(canvas, position = 0, backdrop = null, greenZoneScale = 1) {
+    const zones = zonesFor(greenZoneScale);
     const context = canvas.getContext("2d");
     if (!context) {
         throw new Error("Unable to create the casting meter's drawing context.");
@@ -118,8 +139,9 @@ export function initialize(canvas, backdrop = null) {
 
     drawTimingMeter(canvas, 0, backdrop);
     const history = [];
-    const meter = { setRunning, restart, dispose, history, zone: "off", listeners: new Set() };
+    const meter = { setRunning, restart, redraw, dispose, history, zone: "off", listeners: new Set(), greenZoneScale: 1 };
     let running = false;
+    let lastPosition = 0;
     let elapsedMs = 0;
     let previousTimestamp = null;
     let frameId = null;
@@ -152,12 +174,13 @@ export function initialize(canvas, backdrop = null) {
             // Reflect the phase on the return sweep, including overshoot on a late frame.
             const phase = (elapsedMs % (2 * sweepMs)) / sweepMs;
             const position = Math.min(phase, 2 - phase);
-            drawTimingMeter(canvas, position, backdrop);
+            drawTimingMeter(canvas, position, backdrop, meter.greenZoneScale);
+            lastPosition = position;
             // The animation timestamp can precede the draw when a frame is delayed.
             const frameTimestampMs = performance.now();
             history.push({ position, frameTimestampMs });
             trimHistory(history, frameTimestampMs);
-            reportZone(getZone(position));
+            reportZone(getZone(position, meter.greenZoneScale));
             scheduleFrame();
         });
         frameId = requestedId;
@@ -182,11 +205,18 @@ export function initialize(canvas, backdrop = null) {
         elapsedMs = 0;
         running = true;
         syncClock();
-        drawTimingMeter(canvas, 0, backdrop);
+        drawTimingMeter(canvas, 0, backdrop, meter.greenZoneScale);
+        lastPosition = 0;
         if (!document.hidden) {
             history.push({ position: 0, frameTimestampMs: performance.now() });
             reportZone("red");
         }
+    }
+
+    // Paints a still meter again, e.g. after the weather changed the backdrop or the green zone.
+    // A running meter repaints on its next frame anyway.
+    function redraw() {
+        if (!running) drawTimingMeter(canvas, lastPosition, backdrop, meter.greenZoneScale);
     }
 
     // Blazor may remove the canvas before its asynchronous disposal runs.
@@ -228,4 +258,17 @@ export function restart(canvas) {
 
 export function dispose(canvas) {
     meters.get(canvas)?.dispose();
+}
+
+/**
+ * Sets the green zone's width from the lane's weather (1, 0.75 or 0.5). Both the drawing and the zone a cast
+ * is read with use it, so the player is scored on the zones they see. The backdrop itself is redrawn in place
+ * by the caller, so redrawStill only repaints a meter that isn't moving.
+ */
+export function setGreenZoneScale(canvas, greenZoneScale, redrawStill = false) {
+    const meter = meters.get(canvas);
+    if (!meter) return;
+    zonesFor(greenZoneScale); // Throws on an invalid scale before anything changes
+    meter.greenZoneScale = greenZoneScale;
+    if (redrawStill) meter.redraw();
 }

@@ -2,7 +2,7 @@
  * Owns one float on the canvas. Rendering and USB pulls count only visible
  * time after the cast is confirmed, using the browser's monotonic clock.
  */
-import { createHookAttempt, hookDurationMs } from "./hook-attempt.js";
+import { createHookAttempt } from "./hook-attempt.js";
 import { drawFloatScene } from "./float-scene.js";
 
 const descriptions = {
@@ -11,9 +11,12 @@ const descriptions = {
     bite: "The float is underwater. Two rings mark the spot.",
 };
 
-/** Draw immediately on the chosen background. start() begins the cadence after confirmation. */
-export function createFloatRun(canvas, onOutcome, deadlineMs = Infinity, drawBackground) {
-    const attempt = createHookAttempt();
+/**
+ * Draw immediately on the chosen background. start() begins the cadence after confirmation.
+ * weatherEffects ({ biteWaitScale, biteWindowScale }) is the lane's weather when the rod was thrown.
+ */
+export function createFloatRun(canvas, onOutcome, deadlineMs = Infinity, drawBackground, weatherEffects) {
+    const attempt = createHookAttempt(weatherEffects);
     let started = false;
     let disposed = false;
     let frameId = null;
@@ -63,7 +66,7 @@ export function createFloatRun(canvas, onOutcome, deadlineMs = Infinity, drawBac
             frameId = null;
         } else if (segmentStart === null) {
             // USB heartbeats do not extend the board's motion window after a THROW.
-            if (now + Math.max(0, hookDurationMs - visibleMs) > deadlineMs) return display("expired");
+            if (now + Math.max(0, attempt.durationMs - visibleMs) > deadlineMs) return display("expired");
             segmentStart = now;
             frame();
         }

@@ -11,6 +11,7 @@ import { drawNordborgScene } from "./nordborg-scene.js";
 const motionWindowMs = 60000;
 
 // The meter, float and fight each restore this artwork before drawing a signal.
+// setWeather paints it again in place, so they all show the new weather from their next frame.
 function createNordborgBackdrop(canvas) {
     const backdrop = document.createElement("canvas");
     backdrop.width = canvas.width;
@@ -21,10 +22,17 @@ function createNordborgBackdrop(canvas) {
     return backdrop;
 }
 
+// Clear weather, until Blazor sends the lane's weather (S3.4)
+const clearWeather = {
+    isDay: true, windy: false, rain: false, storm: false,
+    greenZoneScale: 1, biteWaitScale: 1, biteWindowScale: 1,
+};
+
 export function createFishingGame(canvas, receiver, scene = "plain") {
     const backdrop = scene === "nordborg" ? createNordborgBackdrop(canvas) : null;
     const drawBackground = backdrop ? context => context.drawImage(backdrop, 0, 0) : undefined;
     meter.initialize(canvas, backdrop);
+    let weather = clearWeather;
     let phase = "ready";
     let outcome = null;
     let attempt = null;
@@ -63,7 +71,7 @@ export function createFishingGame(canvas, receiver, scene = "plain") {
 
         // The float has stopped its loop. Its validated receipt stays on this attempt.
         attempt.run = createFightRun(canvas, receivedAtMs, attempt.deadlineMs, attempt.holding,
-            reportFight, drawBackground ?? drawNordborgScene,
+            reportFight, drawBackground ?? (context => drawNordborgScene(context, weather)),
             untilMs => rod?.onColor(untilMs === null ? "off" : "blue", untilMs), attempt.cast.fightStrength);
     }
 
@@ -83,7 +91,8 @@ export function createFishingGame(canvas, receiver, scene = "plain") {
             meter.stop(canvas); // Replaces queued zone colors with OFF before starting the POST.
             const id = ++nextId;
             const deadlineMs = receivedAtMs + motionWindowMs;
-            const run = createFloatRun(canvas, resolve, deadlineMs, drawBackground);
+            // The bite follows the weather at the throw, also if it changes while the float is out
+            const run = createFloatRun(canvas, resolve, deadlineMs, drawBackground, weather);
             attempt = { id, cast: null, run, deadlineMs, holding: false };
             report("saving", null);
             return id;
@@ -126,6 +135,18 @@ export function createFishingGame(canvas, receiver, scene = "plain") {
         },
         castAgain() {
             if (!disposed && (phase === "hooked" || phase === "finished")) rearm(null);
+        },
+        /**
+         * The lane's weather from the server (S3.4): { isDay, windy, rain, storm, greenZoneScale,
+         * biteWaitScale, biteWindowScale }. The scene and the green zone change at once. The bite timing
+         * counts from the next throw. The fight already gets its strength from the cast.
+         */
+        setWeather(next) {
+            if (disposed) return;
+            weather = { ...clearWeather, ...next };
+            if (backdrop) drawNordborgScene(backdrop.getContext("2d"), weather);
+            // A still meter is repainted now. The float and fight repaint the new backdrop on their next change.
+            meter.setGreenZoneScale(canvas, weather.greenZoneScale, phase === "ready" || phase === "paused");
         },
         dispose() {
             disposed = true;

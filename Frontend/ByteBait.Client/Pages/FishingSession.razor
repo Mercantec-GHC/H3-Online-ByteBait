@@ -5,6 +5,33 @@
 @inject IJSRuntime JS
 @inject CatchClient Catches
 @inject ILogger<FishingSession> Logger
+@inject WeatherClient WeatherApi
+
+@if (HasWeather)
+{
+    @* The lane's weather and what it does to the game (S3.3/S3.4). The scene on the canvas changes with it. *@
+    <section class="weather-panel" aria-label="Weather">
+        @if (weather is null)
+        {
+            <p>@(weatherChecked ? "No weather right now, so the lake has clear weather." : "Loading weather…")</p>
+        }
+        else
+        {
+            <p class="weather-line">
+                <strong>@weather.City</strong>: @weather.Describe()
+                @if (weather.Overridden)
+                {
+                    <span class="weather-badge">Set by admin</span>
+                }
+                @if (weather.Stale)
+                {
+                    <span class="weather-badge">Not updated</span>
+                }
+            </p>
+            <p class="weather-effects">In the game: @weather.Effects.Describe()</p>
+        }
+    </section>
+}
 
 <p id="meter-description" class="game-description @(phase == "fighting" ? "fight-instruction" : null)" aria-live="polite" aria-atomic="true">
     @(phase switch
@@ -99,6 +126,15 @@
     private CatchProgress? progress;
     private bool disposed;
 
+    // The weather on lane 1 (Nordborg), which practice and levels 1 and 2 use, like the scene below (LevelSeed)
+    private const int WeatherLaneId = 1;
+    private bool HasWeather => LevelId is null or 1 or 2;
+    private LaneWeather? weather;
+    private bool weatherChecked;
+    private GameWeather? sentWeather;
+    private readonly CancellationTokenSource weatherStop = new();
+    private Task weatherLoop = Task.CompletedTask;
+
     private bool ShowingSubmittedFight => phase == "finished" && hookedCast is not null && hookedCast.CastId == lastSubmittedCastId;
 
     private string? Status => phase switch
@@ -144,6 +180,7 @@
             game = await module.InvokeAsync<IJSObjectReference>("createFishingGame", gameCanvas, receiver, scene);
             if (disposed) return;
             phase = "ready";
+            if (HasWeather) weatherLoop = FollowWeatherAsync(weatherStop.Token);
         }
         catch (JSException exception)
         {
@@ -177,6 +214,40 @@
         StateHasChanged();
     }
 
+    // Asks for the lane's weather every 15 seconds while the page is open. The game is only told when the weather's
+    // effect on it changed, and then the scene, the green zone and the next bite follow at once.
+    private async Task FollowWeatherAsync(CancellationToken stop)
+    {
+        try
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                var latest = await WeatherApi.GetAsync(WeatherLaneId, stop);
+                if (disposed) return;
+
+                // Keep the last weather if the server didn't answer this time
+                weather = latest ?? weather;
+                weatherChecked = true;
+                if (weather?.ForGame() is { } forGame && forGame != sentWeather && game is not null)
+                {
+                    await game.InvokeVoidAsync("setWeather", stop, forGame);
+                    sentWeather = forGame;
+                }
+
+                StateHasChanged();
+                await Task.Delay(WeatherClient.RefreshInterval, stop);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The page closed
+        }
+        catch (JSException exception)
+        {
+            if (!disposed) Logger.LogError(exception, "Unable to show the weather in the game.");
+        }
+    }
+
     private async Task SaveCatchAsync(SaveCatchRequest request, int levelId)
     {
         var result = await Catches.SaveAsync(request, levelId);
@@ -207,6 +278,9 @@
         disposed = true;
         hookedCast = null;
         await initialization;
+        weatherStop.Cancel();
+        await weatherLoop;
+        weatherStop.Dispose();
         if (game is not null)
         {
             await using (game)

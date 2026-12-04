@@ -100,3 +100,28 @@
     opacity: 0.55;
     cursor: default;
 }
+
+/* The lane's weather above the game (S3.3/S3.4) */
+.game-content ::deep .weather-panel {
+    margin-bottom: 0.75rem;
+    border-left: 4px solid #8ec99b;
+    padding: 0.25rem 0.75rem;
+    background: #112b37;
+}
+
+.game-content ::deep .weather-panel p {
+    margin: 0.2rem 0;
+}
+
+.game-content ::deep .weather-effects {
+    color: #8ec99b;
+}
+
+.game-content ::deep .weather-badge {
+    display: inline-block;
+    margin-left: 0.5rem;
+    padding: 0 0.4rem;
+    border: 1px solid #f1c553;
+    color: #f1c553;
+    font-size: 0.85em;
+}
