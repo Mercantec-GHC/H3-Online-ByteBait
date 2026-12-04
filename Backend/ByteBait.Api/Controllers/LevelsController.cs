@@ -1,4 +1,5 @@
 using ByteBait.Api.Dtos;
+using ByteBait.Api.Game;
 using ByteBait.Api.Players;
 using ByteBait.Data;
 using Microsoft.AspNetCore.Authorization;
@@ -24,6 +25,15 @@ public class LevelsController(ByteBaitDbContext db, CurrentPlayer player) : Cont
                 statusCode: StatusCodes.Status404NotFound,
                 title: "Level not found",
                 detail: $"There is no level with id {levelId}.");
+        }
+
+        // A level the player hasn't unlocked yet can't be played (S3.2)
+        if (await Progression.IsUnlockedAsync(db, player.Id, levelId, cancellationToken) != true)
+        {
+            return Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: Progression.LockedTitle,
+                detail: Progression.LockedDetail(levelId));
         }
 
         return progress;

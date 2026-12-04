@@ -8,6 +8,8 @@
     <AuthorizeView>
         <Authorized>
             <span>Signed in as <strong>@context.User.Identity?.Name</strong></span>
+            <a href="hub">Hub</a>
+            <a href="aquarium">Aquarium</a>
             <AuthorizeView Roles="@Roles.Admin" Context="admin">
                 <a href="admin">Admin</a>
             </AuthorizeView>

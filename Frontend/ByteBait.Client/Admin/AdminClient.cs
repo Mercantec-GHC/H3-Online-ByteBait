@@ -24,6 +24,43 @@ public sealed class AdminClient(HttpClient http)
 
     public Task<ApiError?> DeleteAsync(int id) => SendAsync(HttpMethod.Delete, $"api/admin/species/{id}");
 
+    // ---------- Balance (S3.7) ----------
+
+    // The 409 titles when a form was opened before someone else saved (AdminCatchChancesController and friends)
+    public const string ChancesChangedTitle = "Catch chances have changed";
+    public const string EquipmentChangedTitle = "Equipment has changed";
+    public const string LevelChangedTitle = "Level has changed";
+
+    // True when the save was turned down because another admin saved first
+    public static bool ChangedByAnotherAdmin(ApiError error) =>
+        error.Title is SpeciesChangedTitle or ChancesChangedTitle or EquipmentChangedTitle or LevelChangedTitle;
+
+    public async Task<CatchChances?> GetCatchChancesAsync() =>
+        await http.GetFromJsonAsync("api/admin/catch-chances", ApiJsonContext.Default.CatchChances);
+
+    public async Task<List<AdminEquipment>> GetEquipmentAsync() =>
+        await http.GetFromJsonAsync("api/admin/equipment", ApiJsonContext.Default.ListAdminEquipment) ?? [];
+
+    public async Task<List<AdminLevel>> GetLevelsAsync() =>
+        await http.GetFromJsonAsync("api/admin/levels", ApiJsonContext.Default.ListAdminLevel) ?? [];
+
+    // The three below return null when it worked
+    public Task<ApiError?> SaveCatchChancesAsync(CatchChancesForm form) =>
+        SendAsync(HttpMethod.Put, "api/admin/catch-chances", JsonContent.Create(form.ToRequest(), ApiJsonContext.Default.CatchChances));
+
+    public Task<ApiError?> SavePriceAsync(AdminEquipment equipment, int price) =>
+        SendAsync(HttpMethod.Put, $"api/admin/equipment/{equipment.Id}",
+            JsonContent.Create(new EquipmentPriceRequest(price, equipment.Version), ApiJsonContext.Default.EquipmentPriceRequest));
+
+    public Task<ApiError?> SaveRequiredFishAsync(AdminLevel level, int requiredFish) =>
+        SendAsync(HttpMethod.Put, $"api/admin/levels/{level.Id}",
+            JsonContent.Create(new RequiredFishRequest(requiredFish, level.Version), ApiJsonContext.Default.RequiredFishRequest));
+
+    // ---------- Statistics (S3.8) ----------
+
+    public async Task<CatchStats?> GetCatchStatsAsync() =>
+        await http.GetFromJsonAsync("api/admin/stats/catches", ApiJsonContext.Default.CatchStats);
+
     private async Task<ApiError?> SendAsync(HttpMethod method, string url, HttpContent? content = null)
     {
         try

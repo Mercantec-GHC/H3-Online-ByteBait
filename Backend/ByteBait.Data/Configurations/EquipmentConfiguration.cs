@@ -18,6 +18,9 @@ public class EquipmentConfiguration : IEntityTypeConfiguration<Equipment>
 
         builder.HasKey(e => e.Id);
 
+        // Mapped to the system column xmin, so no column is added to the table
+        builder.Property(e => e.Version).IsRowVersion();
+
         builder.HasIndex(e => e.Name).IsUnique();
         builder.Property(e => e.Name).HasMaxLength(50);
 

@@ -1,0 +1,156 @@
+@* The player's aquarium (S3.6): keep the best fish instead of selling them, watch them swim, and share the aquarium *@
+@page "/aquarium"
+@attribute [Authorize]
+@inject AquariumClient AquariumApi
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>Aquarium | ByteBait</PageTitle>
+
+<main class="aquarium-page">
+    <h1>Aquarium</h1>
+
+    <div role="status">
+        @if (message is not null)
+        {
+            <p>@message</p>
+        }
+    </div>
+    @if (error is not null)
+    {
+        <p class="account-error" role="alert">@error.Message</p>
+    }
+
+    @if (loadFailed)
+    {
+        <div class="admin-load-error" role="alert">
+            <p class="account-error">
+                @(aquarium is null ? "Couldn't load your aquarium." : "Couldn't load your latest fish, so the page may be out of date.")
+            </p>
+            <button type="button" @onclick="LoadAsync" disabled="@sending">Try again</button>
+        </div>
+    }
+
+    @if (aquarium is null)
+    {
+        @if (!loadFailed)
+        {
+            <p>Loading your aquarium…</p>
+        }
+    }
+    else
+    {
+        <FishTank Fish="aquarium.Fish" />
+
+        @if (aquarium.Fish.Count == 0)
+        {
+            <p>Your aquarium is empty. Keep a fish you have caught, and it swims here instead of being sold.</p>
+        }
+        else
+        {
+            <FishTable Fish="aquarium.Fish" Caption="In your aquarium" ButtonText="Remove" OnButton="RemoveAsync" Disabled="sending" />
+        }
+
+        <section class="aquarium-share" aria-labelledby="share-heading">
+            <h2 id="share-heading">Share your aquarium</h2>
+            @if (aquarium.ShareCode is null)
+            {
+                <p>Anyone with the link can see your fish and your username, without logging in.</p>
+                <button type="button" @onclick="ShareAsync" disabled="@sending">Share</button>
+            }
+            else
+            {
+                <label for="share-link">Your link</label>
+                <div class="aquarium-share-link">
+                    <input id="share-link" type="text" readonly value="@ShareLink" />
+                    <button type="button" @onclick="CopyAsync" disabled="@sending">Copy link</button>
+                    <button type="button" @onclick="StopSharingAsync" disabled="@sending">Stop sharing</button>
+                </div>
+            }
+        </section>
+
+        <section aria-labelledby="keep-heading">
+            <h2 id="keep-heading">Caught fish you can keep</h2>
+            @if (aquarium.CanKeep.Count == 0)
+            {
+                <p>No caught fish are waiting. A fish you catch and don't sell shows up here.</p>
+            }
+            else
+            {
+                <FishTable Fish="aquarium.CanKeep" Caption="Caught and not sold" ButtonText="Keep" OnButton="KeepAsync" Disabled="sending" />
+            }
+        </section>
+    }
+</main>
+
+@code {
+    private PlayerAquarium? aquarium;
+    private bool loadFailed;
+    private bool sending;
+    private string? message;
+    private ApiError? error;
+
+    private string ShareLink => $"{Navigation.BaseUri}aquarium/{aquarium?.ShareCode}";
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loadFailed = false;
+        try
+        {
+            aquarium = await AquariumApi.GetAsync();
+        }
+        catch (Exception ex) when (ApiError.IsConnectionError(ex))
+        {
+            loadFailed = true;
+        }
+    }
+
+    private Task KeepAsync(AquariumFish fish) => RunAsync(() => AquariumApi.KeepAsync(fish.CatchId), $"{fish.Name} is in your aquarium.");
+
+    private Task RemoveAsync(AquariumFish fish) => RunAsync(() => AquariumApi.RemoveAsync(fish.CatchId), $"{fish.Name} is out of the aquarium and can be sold.");
+
+    private Task ShareAsync() => RunAsync(AquariumApi.ShareAsync, "Your aquarium is shared. Send the link to anyone.");
+
+    private Task StopSharingAsync() => RunAsync(AquariumApi.StopSharingAsync, "Your aquarium isn't shared anymore. The old link doesn't work.");
+
+    // Sends one change and fetches the aquarium again, so the page shows what the server saved.
+    // Also when the server said no (e.g. the fish was sold in the hub meanwhile), so the lists aren't out of date.
+    private async Task RunAsync(Func<Task<ApiError?>> change, string doneMessage)
+    {
+        sending = true;
+        message = null;
+        try
+        {
+            error = await change();
+            if (error != ApiError.NoConnection)
+            {
+                await LoadAsync();
+            }
+
+            if (error is null)
+            {
+                message = doneMessage;
+            }
+        }
+        finally
+        {
+            sending = false;
+        }
+    }
+
+    // The clipboard can be blocked by the browser. The link is in the field next to the button, so it can be copied by hand.
+    private async Task CopyAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", ShareLink);
+            message = "The link is copied.";
+        }
+        catch (JSException)
+        {
+            message = "Couldn't copy the link. Select it in the field and copy it yourself.";
+        }
+    }
+}

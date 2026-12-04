@@ -70,6 +70,8 @@ erDiagram
         timestamptz lockout_end
         int money
         string aquarium_share_code UK
+        string opla_token_hash UK
+        timestamptz opla_token_created_at
         timestamptz created_at
     }
     roles {
@@ -156,17 +158,23 @@ erDiagram
 
 **Et kast og en fangst (S2.7, S2.8).** Når spillet sender et kast, vælger serveren fisken og gemmer art, vægt og længde på kastet. Når fighten er slut, gemmes en række i `catches` med `caught` eller `lost`. Der kan kun være én fangst pr. kast.
 
-**Fangstchancer.** Chancen for en sjælden fisk er `base_chance × multiplier`, fx 20 % × 1,5 = 30 % ved et grønt kast. Almindelige fisk har ingen række: deres chance er resten op til 100 %, så chancerne altid giver 100 % tilsammen. Admin-panelet (S3.7) skal sikre, at summen af de sjældne chancer gange den største multiplikator ikke bliver over 100 %, for det kan databasen ikke tjekke på tværs af rækker.
+**Fangstchancer.** Chancen for en sjælden fisk er `base_chance × multiplier × madding`, fx 20 % × 1,5 = 30 % ved et grønt kast uden madding. Madding fra hub'en ganger med 1 + 0,25 pr. styrke (S3.5). Almindelige fisk har ingen række: deres chance er resten op til 100 %, så chancerne altid giver 100 % tilsammen. API'et afviser chancer, hvor summen af de sjældne chancer gange den største multiplikator gange den bedste madding i `equipment` bliver over 100 % (`PUT /api/admin/catch-chances`, S3.7), for det kan databasen ikke tjekke på tværs af rækker. Derfor gemmes alle fem rækker samlet. Med startværdierne er det 25 % × 1,5 × 1,75 = 66 %.
+
+**Admin-panelets versioner.** `fish_species`, `rarity_chances`, `zone_multipliers`, `equipment` og `levels` bruger PostgreSQL's systemkolonne `xmin` som version, så en admin ikke overskriver en andens ændring. Det er ikke en kolonne i tabellerne, og migrationerne `SpeciesVersion` og `BalanceVersions` ændrer ingen tabeller.
+
+**Startdata og admin-panelet.** Startdataene i `ByteBait.Data/Seed` og fangstchancerne i `GameModel` er udgangspunktet. Når admin-panelet har ændret en værdi, må den ikke også rettes i koden: EF Core ville lave en migration, der overskriver admins ændring på Test og i produktion.
 
 **Dybde.** Et blødt kast lander på lavt vand og et hårdt kast på dybt vand. Spillogikken vælger kun mellem de arter på banen, der har den dybde.
 
-**Udstyr.** `power` er ét tal pr. udstyr, og spillogikken bestemmer, hvad det gør for hver type. Det bedste udstyr af hver type, som spilleren ejer, er det, der bruges. Ejer spilleren intet af en type, er `power` 0.
+**Udstyr.** `power` er ét tal pr. udstyr, og spillogikken bestemmer, hvad det gør for hver type. Det bedste udstyr af hver type, som spilleren ejer, er det, der bruges. Ejer spilleren intet af en type, er `power` 0. Hvad hver type gør, og de 3 trin i startdataene, står under "Hub" i [api-contract.md](api-contract.md) (S3.5).
 
-**Hub og akvarium (S3.5, S3.6).** En fanget fisk bliver liggende, indtil den sælges eller flyttes til akvariet. `sold_for` gemmer prisen ved salget, så gamle salg ikke ændrer sig, når admin retter priserne. Et akvarium deles via `players.aquarium_share_code`.
+**Hub og akvarium (S3.5, S3.6).** En fanget fisk bliver liggende, indtil den sælges eller flyttes til akvariet. `sold_for` gemmer prisen ved salget, så gamle salg ikke ændrer sig, når admin retter priserne. Et akvarium deles via `players.aquarium_share_code`: `null` er ikke delt, og koden sættes, når spilleren deler, og fjernes igen, når delingen stoppes (S3.6). En fisk kan tages ud af akvariet igen og sælges.
+
+**Oplà over WiFi (S3.9).** `players.opla_token_hash` er SHA-256 af det token, spillerens Oplà bruger på WiFi. Selve tokenet vises kun én gang i spillet og gemmes aldrig. Et nyt token erstatter det gamle.
 
 **Spillerkonti (S2.13).** `players` er brugertabellen for ASP.NET Core Identity. Id'et er et `Guid`, og kast, penge og akvarium hører til det. Passwords gemmes kun som hash. `normalized_user_name` er navnet med store bogstaver, så `Fisker` og `fisker` er samme navn. ER-diagrammet viser ikke Identitys interne kolonner og tabeller (`security_stamp`, `concurrency_stamp`, `lockout_enabled`, `player_claims` og `role_claims`). `data_protection_keys` er nøglerne, der beskytter login-cookien.
 
-**Statistik (S3.8).** Antal fanget og mistet pr. art findes ved at tælle `catches` grupperet efter `casts.fish_species_id`.
+**Statistik (S3.8).** Antal fanget og mistet pr. art findes ved at tælle `catches` grupperet efter `casts.fish_species_id`, og antal på krogen ved at tælle `casts` med arten. Fisk pr. kastzone tælles fra `casts.zone` og artens `rarity`. Der er ingen tabel til statistikken (`GET /api/admin/stats/catches`).
 
 ## Beslutninger
 

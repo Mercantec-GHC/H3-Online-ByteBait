@@ -33,6 +33,10 @@ public class PlayerConfiguration : IEntityTypeConfiguration<Player>
         builder.HasIndex(p => p.AquariumShareCode).IsUnique();
         builder.Property(p => p.AquariumShareCode).HasMaxLength(16);
 
+        // The Oplà on WiFi is found by its token's hash (S3.9)
+        builder.HasIndex(p => p.OplaTokenHash).IsUnique();
+        builder.Property(p => p.OplaTokenHash).HasMaxLength(64);
+
         builder.Property(p => p.CreatedAt)
             .HasDefaultValueSql("now()");
     }

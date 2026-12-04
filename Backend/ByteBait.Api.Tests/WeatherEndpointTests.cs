@@ -59,6 +59,16 @@ public class WeatherEndpointTests(ApiFactory factory) : IClassFixture<ApiFactory
         Assert.Equal("2026-11-18T10:15:00Z", body.GetProperty("observedAt").GetString());
         Assert.False(body.GetProperty("stale").GetBoolean());
 
+        // 9.2 m/s wind and light rain (code 61), no storm (S3.4)
+        var effects = body.GetProperty("effects");
+        Assert.True(effects.GetProperty("windy").GetBoolean());
+        Assert.True(effects.GetProperty("rain").GetBoolean());
+        Assert.False(effects.GetProperty("storm").GetBoolean());
+        Assert.Equal(0.75, effects.GetProperty("greenZoneScale").GetDouble());
+        Assert.Equal(0.5, effects.GetProperty("biteWaitScale").GetDouble());
+        Assert.Equal(1.25, effects.GetProperty("biteWindowScale").GetDouble());
+        Assert.Equal(1.0, effects.GetProperty("fightStrength").GetDouble());
+
         // Ringkøbing's coordinates with a dot, wind in m/s and the time in UTC
         var query = _openMeteo.Requests.Single().Query;
         Assert.Contains("latitude=56.09&longitude=8.24", query);

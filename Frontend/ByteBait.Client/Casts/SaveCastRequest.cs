@@ -14,5 +14,7 @@ internal sealed record AntiforgeryToken(string Token);
 [JsonSerializable(typeof(SaveCastRequest))]
 [JsonSerializable(typeof(AntiforgeryToken))]
 [JsonSerializable(typeof(CastReceipt))]
+[JsonSerializable(typeof(SaveCatchRequest))]
+[JsonSerializable(typeof(CatchReceipt))]
 [JsonSerializable(typeof(HookedCast))]
 internal partial class CastJsonContext : JsonSerializerContext { }

@@ -194,13 +194,19 @@ code {
     margin-bottom: 1rem;
 }
 
-.admin-page table {
+.admin-page table,
+.hub-page table,
+.aquarium-page table {
     border-collapse: collapse;
     width: 100%;
 }
 
 .admin-page th,
-.admin-page td {
+.admin-page td,
+.hub-page th,
+.hub-page td,
+.aquarium-page th,
+.aquarium-page td {
     border-bottom: 1px solid #ddd;
     padding: 0.3rem 0.6rem;
     text-align: left;
@@ -209,6 +215,33 @@ code {
 
 .row-actions button + button {
     margin-left: 0.4rem;
+}
+
+/* Links between the admin pages (S3.7) */
+.admin-nav {
+    display: flex;
+    gap: 1rem;
+    margin-bottom: 0.5rem;
+}
+
+    .admin-nav a.active {
+        font-weight: bold;
+        text-decoration: none;
+    }
+
+/* The Balance page: one section per kind of setting, with room between them */
+.admin-page section {
+    margin-top: 2rem;
+}
+
+.admin-page caption,
+.aquarium-page caption {
+    text-align: left;
+    padding-bottom: 0.3rem;
+}
+
+.balance-number {
+    width: 7rem;
 }
 
 .visually-hidden {
@@ -220,7 +253,9 @@ code {
     white-space: nowrap;
 }
 
-.admin-page :focus-visible {
+.admin-page :focus-visible,
+.hub-page :focus-visible,
+.aquarium-page :focus-visible {
     outline: 3px solid #006b3c;
     outline-offset: 2px;
 }
@@ -309,4 +344,128 @@ code {
 .calibration-steps li.done {
     text-decoration: line-through;
     opacity: 0.7;
+}
+
+/* The hub (S3.5). The tables and focus outline are shared with the admin panel above. */
+.hub-page {
+    max-width: 60rem;
+    padding: 1.5rem;
+}
+
+.hub-money {
+    font-size: 1.25rem;
+}
+
+.hub-page section {
+    margin-bottom: 1.5rem;
+}
+
+/* The aquarium (S3.6). The tables, captions and focus outline are shared with the admin panel and the hub above. */
+.aquarium-page {
+    max-width: 60rem;
+    padding: 1.5rem;
+}
+
+    .aquarium-page section {
+        margin-top: 2rem;
+    }
+
+/* The water, with sand at the bottom. overflow: hidden keeps the swimming fish inside the glass. */
+.fish-tank {
+    position: relative;
+    height: 16rem;
+    margin-bottom: 1rem;
+    overflow: hidden;
+    border: 4px solid #1d4e6b;
+    border-radius: 6px;
+    background: linear-gradient(#5fb3d9 0%, #2f7fa8 82%, #d9c38c 82%, #c9ae6d 100%);
+}
+
+/* A fish swims to the right edge and back, and turns at the edge. --fish-width is set per fish. */
+.fish {
+    position: absolute;
+    width: var(--fish-width);
+    animation-name: fish-swim;
+    animation-timing-function: ease-in-out;
+    animation-iteration-count: infinite;
+}
+
+    .fish svg {
+        display: block;
+        width: 100%;
+        animation: inherit;
+        animation-name: fish-turn;
+        animation-timing-function: step-end;
+    }
+
+.fish-eye {
+    fill: #10202b;
+}
+
+.fish--common .fish-body,
+.fish--common .fish-tail {
+    fill: #e07b39;
+}
+
+.fish--rare .fish-body,
+.fish--rare .fish-tail {
+    fill: #c43f8e;
+}
+
+.fish--legendary .fish-body,
+.fish--legendary .fish-tail {
+    fill: #f2c418;
+}
+
+@keyframes fish-swim {
+    0% { left: 2%; }
+    50% { left: calc(98% - var(--fish-width)); }
+    100% { left: 2%; }
+}
+
+@keyframes fish-turn {
+    0% { transform: scaleX(1); }
+    50% { transform: scaleX(-1); }
+}
+
+/* No swimming for players who asked for less motion: each fish stays at its own spot */
+@media (prefers-reduced-motion: reduce) {
+    .fish,
+    .fish svg {
+        animation: none;
+    }
+
+    .fish {
+        left: min(var(--fish-still), calc(98% - var(--fish-width)));
+    }
+}
+
+.aquarium-share-link {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.3rem;
+}
+
+    .aquarium-share-link input {
+        flex: 1 1 16rem;
+        min-width: 0;
+    }
+
+/* The Oplà's WiFi token (S3.9) */
+.opla-wifi {
+    margin-top: 1.5rem;
+}
+
+.opla-wifi summary {
+    cursor: pointer;
+    font-weight: bold;
+}
+
+/* The token is long: let it wrap instead of making the page scroll sideways */
+.opla-wifi-secrets {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    padding: 0.5rem;
+    background: #f4f4f4;
 }

@@ -101,7 +101,8 @@ test("a form from before another admin's save is turned down and can be opened a
     // Meanwhile the other admin changed the price to 80
     state.species = [fish(1, "Perch", 80, 8)];
     await page.getByRole("button", { name: "Open the latest version", exact: true }).click();
+    // The heading says "Edit Perch" before and after, so wait for the other admin's price instead
+    await page.waitForFunction(() => document.querySelector("#price")?.value === "80");
     await page.getByRole("heading", { name: "Edit Perch", exact: true }).waitFor();
-    assert.equal(await page.locator("#price").inputValue(), "80");
     assert.equal(await page.locator("#name").inputValue(), "Perch");
 });

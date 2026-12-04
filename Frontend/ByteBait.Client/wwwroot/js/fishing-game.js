@@ -1,15 +1,16 @@
 /**
- * Coordinates the casting meter, HTTP receipt and one float on the game canvas.
+ * Coordinates the casting meter, server receipt, float and level-one fight for one cast.
  * The USB reader claims a scored throw synchronously before it notifies Blazor.
  */
 import * as meter from "./timing-meter.js";
 import { createFloatRun } from "./float-run.js";
+import { createFightRun } from "./fight-run.js";
 import { drawNordborgScene } from "./nordborg-scene.js";
 
-// The proposed Oplà motion firmware accepts hooks for 60 seconds after a throw.
+// The Oplà accepts hook and fight gestures for 60 seconds after a throw.
 const motionWindowMs = 60000;
 
-// The meter and the float both restore this artwork before drawing their own signal.
+// The meter, float and fight each restore this artwork before drawing a signal.
 function createNordborgBackdrop(canvas) {
     const backdrop = document.createElement("canvas");
     backdrop.width = canvas.width;
@@ -22,18 +23,19 @@ function createNordborgBackdrop(canvas) {
 
 export function createFishingGame(canvas, receiver, scene = "plain") {
     const backdrop = scene === "nordborg" ? createNordborgBackdrop(canvas) : null;
-    const drawFloatBackground = backdrop ? context => context.drawImage(backdrop, 0, 0) : undefined;
+    const drawBackground = backdrop ? context => context.drawImage(backdrop, 0, 0) : undefined;
     meter.initialize(canvas, backdrop);
     let phase = "ready";
     let outcome = null;
     let attempt = null;
     let nextId = 0;
     let disposed = false;
+    let rod = null;
 
-    function report(nextPhase, nextOutcome = outcome, hookedCast = null) {
+    function report(nextPhase, nextOutcome = outcome, hookedCast = null, distance = null, instruction = null, pull = null) {
         phase = nextPhase;
         outcome = nextOutcome;
-        void receiver.invokeMethodAsync("OnGameState", phase, outcome, hookedCast).catch(error => {
+        void receiver.invokeMethodAsync("OnGameState", phase, outcome, hookedCast, distance, instruction, pull).catch(error => {
             if (!disposed) console.error("Unable to update the game status.", error);
         });
     }
@@ -46,20 +48,43 @@ export function createFishingGame(canvas, receiver, scene = "plain") {
         report("running", result);
     }
 
-    function resolve(result) {
-        if (result === "hooked") report("hooked", result, attempt.cast);
-        else rearm(result);
+    function reportFight(result, distance, instruction, pull) {
+        if (result === "expired") {
+            rod?.onColor("off");
+            return rearm(result);
+        }
+        if (result !== null) rod?.onResult(result);
+        report(result === null ? "fighting" : "finished", result, attempt.cast, distance, instruction, pull);
+    }
+
+    function resolve(result, receivedAtMs) {
+        if (result !== "hooked") return rearm(result);
+        if (attempt.cast?.levelId !== 1) return report("hooked", result, attempt.cast);
+
+        // The float has stopped its loop. Its validated receipt stays on this attempt.
+        attempt.run = createFightRun(canvas, receivedAtMs, attempt.deadlineMs, attempt.holding,
+            reportFight, drawBackground ?? drawNordborgScene,
+            untilMs => rod?.onColor(untilMs === null ? "off" : "blue", untilMs), attempt.cast.fightStrength);
     }
 
     return {
         readMeterAt: targetMs => meter.readMeterAt(canvas, targetMs),
-        subscribeZone: listener => meter.subscribeZone(canvas, listener),
+        // A port owns its subscription until disconnect; reconnect starts with the current meter color.
+        subscribeRodFeedback(onColor, onResult) {
+            rod = { onColor, onResult };
+            const unsubscribe = meter.subscribeZone(canvas, onColor);
+            return () => {
+                unsubscribe();
+                rod = null;
+            };
+        },
         hasCast: () => attempt !== null,
         beginCast(receivedAtMs) {
             meter.stop(canvas); // Replaces queued zone colors with OFF before starting the POST.
             const id = ++nextId;
-            const run = createFloatRun(canvas, resolve, receivedAtMs + motionWindowMs, drawFloatBackground);
-            attempt = { id, cast: null, run };
+            const deadlineMs = receivedAtMs + motionWindowMs;
+            const run = createFloatRun(canvas, resolve, deadlineMs, drawBackground);
+            attempt = { id, cast: null, run, deadlineMs, holding: false };
             report("saving", null);
             return id;
         },
@@ -76,9 +101,18 @@ export function createFishingGame(canvas, receiver, scene = "plain") {
         },
         hook(receivedAtMs) {
             if (!disposed && phase === "fishing") attempt.run.hook(receivedAtMs);
+            else if (!disposed && phase === "fighting") attempt.run.input({ type: "hook" }, receivedAtMs);
+        },
+        onFightInput(event, receivedAtMs) {
+            if (disposed || !attempt) return;
+            if (phase === "fighting") attempt.run.input(event, receivedAtMs);
+            else if (event.type === "hold" && (phase === "saving" || phase === "fishing")) {
+                attempt.holding = event.holding;
+            }
         },
         disconnectCast() {
-            if (!disposed && canvas.isConnected && attempt) rearm("disconnected");
+            // The rod can interrupt play up to the outcome. A finished fight stays on screen until Cast again.
+            if (!disposed && canvas.isConnected && attempt && phase !== "finished") rearm("disconnected");
         },
         start() {
             if (disposed || (phase !== "ready" && phase !== "paused")) return;
@@ -91,7 +125,7 @@ export function createFishingGame(canvas, receiver, scene = "plain") {
             report("paused");
         },
         castAgain() {
-            if (!disposed && phase === "hooked") rearm(null);
+            if (!disposed && (phase === "hooked" || phase === "finished")) rearm(null);
         },
         dispose() {
             disposed = true;

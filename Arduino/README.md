@@ -50,6 +50,19 @@ Round ended. Reset to repeat.
 
 Brug spillets `bytebait.ino` med bevægelsesgenkendelsen fra [PR #110](https://github.com/Mercantec-GHC/H3-Online-ByteBait/pull/110) og `WIFI_THROW_PROBE=0`. Åbn Serial Monitor ved 115200 baud, lav et kast, hold stangen i ro et øjeblik, og giv derefter et kort ryk opad. Se efter `THROW:<styrke>` efterfulgt af `HOOK`. Luk Serial Monitor, så Chrome kan åbne samme port med **Connect USB**. [Afprøv nap og bid på spilsiden](../Frontend/README.md#hooking-a-fish-on-game)
 
+## Sidetræk i kampen på niveau 1
+
+Ved **Pull right and lift** fører spilleren hele Oplà’en mod højre med et lille løft. Ved **Pull left and lift** spejles bevægelsen. Ét korrekt træk under svømning sænker afstanden med 10. På niveau 1 starter afstanden på 50. [Spil niveau 1 lokalt](https://localhost:7172/game?levelId=1)
+
+Med en indlæst spillerprofil sammenligner firmwaren bevægelsen med spillerens egne kalibrerede træk. Uden profil korrigerer `motion.cpp` for stangens hældning og bruger den første bekræftede sideretning, så opbremsningen for enden af bevægelsen ikke tæller som et nyt træk. Ved standardfølsomhed kan 0,22 g sidelæns i mindst 40 ms eller en spids på 0,7 g bekræfte retningen.
+
+Regressionsprøven bruger den samme `motion.cpp` og beregnede accelerometermålinger. Den kan køres fra repositoryets rod med en C++17-compiler.
+
+```sh
+c++ -std=c++17 -IArduino/tests/motion -IArduino/bytebait Arduino/tests/motion/pulls.cpp Arduino/bytebait/motion.cpp -o pulls-test
+./pulls-test
+```
+
 ## Ét fysisk kast over WiFi til browseren (4.4b)
 
 Spillets modulære sketch bruger USB som standard, også uden `arduino_secrets.h`.
@@ -74,3 +87,61 @@ HTTP `409` betyder, at ID'et mangler en åben modtager. Kontrollér fanen og den
 Ved manglende svar tjekkes browseren, før man kaster igen. Sketchen sender kun én
 forespørgsel pr. kast og kan genbruge TLS-forbindelsen ved næste kast.
 Sæt `WIFI_THROW_PROBE` til `0` og upload igen for at bruge USB-protokollen.
+
+
+## WiFi-kommunikation over WebSocket (S3.9, #38)
+
+Oplà'en understøtter både USB og WiFi til kommunikation med spillet. Begge transportformer bruger den samme spilprotokol.
+
+### Opsætning
+
+1. Åbn `bytebait/bytebait.ino` i Arduino IDE 2.
+2. Vælg **Arduino MKR WiFi 1010** og boardets port.
+3. Installér følgende biblioteker:
+   - Arduino_MKRIoTCarrier
+   - WiFiNINA
+   - ArduinoHttpClient
+4. Kopiér `arduino_secrets.example.h` til `arduino_secrets.h`, hvis filen mangler.
+5. Udfyld følgende indstillinger lokalt:
+   - `WIFI_THROW_PROBE`: 0
+   - `SECRET_SSID`: WiFi-netværkets navn.
+   - `SECRET_PASS`: WiFi-netværkets adgangskode.
+   - `SECRET_HOST`: bytebait-test.mercantec.tech
+   - `SECRET_PORT`: 443
+   - `SECRET_OPLA_TOKEN`: Token oprettet på spilsiden under **Oplà over WiFi**.
+6. Kompilér og upload sketchen.
+
+### Valg af forbindelse
+
+- **USB:** USB prioriteres, når en aktiv Serial-forbindelse er tilgængelig.
+- **WiFi:** Oplà'en forsøger automatisk at oprette en WiFi-forbindelse, når Serial ikke er aktiv.
+- **Tvungen WiFi:** Hold touch-pad 0 nede under opstart for at vælge WiFi, selvom USB er tilsluttet.
+
+Opstartsvinduet er ændret fra 2 til 5 sekunder for at give spilleren bedre tid til at aktivere touch-pad 0. Ventetiden afsluttes straks, når touch-pad 0 registreres.
+
+### Kommunikation
+
+WiFi-forbindelsen anvender en sikker WebSocket-forbindelse (WSS):
+
+`wss://bytebait-test.mercantec.tech/api/opla/ws`
+
+Oplà'en autentificeres med brugerens token og forsøger automatisk at genoprette forbindelsen ved forbindelsestab.
+
+### Teststatus
+
+Følgende funktioner er testet over WiFi:
+
+- Kast (THROW).
+- Krogning (HOOK).
+- Bevægelse til højre og venstre (TILT).
+- Hold (HOLD).
+- Ryk (YANK).
+- PING/PONG.
+- LED-styring.
+- Buzzer.
+- Kalibreringsbeskeder og CFG:OK.
+- Automatisk genforbindelse.
+
+Testene er gennemført med en manuel WebSocket-forbindelse fra browseren. Den fulde integration med spillets frontend er endnu ikke verificeret.
+
+Se [protokoldokumentationen](../docs/protocol.md) for yderligere information.

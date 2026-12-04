@@ -5,11 +5,11 @@ Hardware: Arduino MKR WiFi 1010 + MKR IoT Carrier Rev2.
 
 ## 1. Linjeformat
 
-- ASCII-tekst, én besked pr. linje, afsluttet med `\n` (`\r` ignoreres).
+- ASCII-tekst, én besked pr. linje over USB, afsluttet med `\n` (`\r` ignoreres).
 - `KOMMANDO` eller `KOMMANDO:arg1:arg2`. Kommandoer med STORE BOGSTAVER, argumenter er heltal eller faste ord.
-- Maks. 32 tegn pr. linje (uden `\n`).
+- Maks. 32 tegn pr. spilbesked (uden `\n`).
 - USB: 115200 baud, 8N1. Browseren bruger Web Serial (Chrome/Edge).
-- WiFi: Oplà'en forbinder ud til backend (Dokploy) over HTTPS/WSS og sender de samme linjer. Backend sender dem videre til spillet. Oplà'en kører ingen server.
+- WiFi: Oplà'en forbinder ud til backend (Dokploy) over en sikker WebSocket-forbindelse (WSS). Hver spilbesked sendes som en individuel tekstframe uden linjeskift. Backend sender beskederne videre til spillet. Oplà'en kører ingen server.
 
 ## 2. Oplà → spil
 
@@ -44,9 +44,9 @@ Gentagne beskeder af samme type må ikke sendes oftere end hvert 100. ms.
 
 Brug af `LED`:
 - Timingmåleren sender zonens farve (`RED`/`YELLOW`/`GREEN`) ved zoneskift. Ved et bedømt kast erstatter `LED:OFF` ventende zonefarver. Lysene forbliver slukket under gemning, nap og bid, og næste kastemåling begynder med rød.
-- Yank-signal: `LED:BLUE`.
-- Fisk fanget: `LED:GREEN`.
-- Slut: `LED:OFF`.
+- På niveau 1 åbner `Yank now!` og `LED:BLUE` samme yank-vindue. `HOLD:0` alene holder vinduet åbent. Fortsætter fighten efter et yank eller fristens udløb, sendes `LED:OFF`. Blåt slukkes i en skjult fane og kan tændes igen, når spilleren vender tilbage til et aktivt vindue.
+- Ved fangst sendes `LED:GREEN` én gang. På den tilsluttede stang lyser alle fem LED’er grønt, indtil spilleren vælger **Cast again**. Genforbindes stangen på resultatskærmen, sender spillet `LED:OFF`. Ved tab slukkes eventuelt lys, og `BUZZ:LOST` sendes én gang. Et mistet bid, udløbet af stangens 60 sekunder eller en afbrudt USB-forbindelse udløser ingen tabslyd.
+- Skrivekøen erstatter ventende zonefarver og forældet blåt. Kampens udfald kommer før næste kastemålers `LED:RED`. En afbrudt forbindelse kasserer ventende feedback. Ved bevidst frakobling forsøger spillet at afslutte med `LED:OFF`.
 
 ## 4. Ugyldige beskeder
 
@@ -68,13 +68,34 @@ Brug af `LED`:
 
 I sprint 1 bruger spillets sketch USB som standard. Den særskilte [WiFi-prøve](../Arduino/README.md#ét-fysisk-kast-over-wifi-til-browseren-44b) vælges ved at bygge med `WIFI_THROW_PROBE=1`. Den sender ét `THROW` pr. kast over HTTPS til testfanen og bruger Serial til log.
 
-Trinnene nedenfor beskriver det automatiske transportvalg, der er planlagt i #38.
+Trinnene nedenfor beskriver det automatiske transportvalg implementeret i S3.9 (#38).
 
-1. Ved opstart venter Oplà'en op til 2 sek. på, at USB-porten åbnes (`Serial`).
-2. Åbnes den, bruges USB. Ellers bruges WiFi.
-3. Hold touch-knap 0 nede ved opstart for at tvinge WiFi.
-4. Oplà'en sender `HELLO:<via>:1`, når forbindelsen er oppe.
-5. WiFi-navn, kode og backend-adressen ligger i `arduino_secrets.h` (aldrig i git).
+1. Ved opstart venter Oplà'en op til 5 sek. på, at USB-porten åbnes (`Serial`). Er Serial aktiv, afsluttes ventetiden tidligst efter 1 sek.
+2. USB er førstevalget. Er der ingen aktiv seriel forbindelse, forsøger Oplà'en automatisk at oprette en WiFi-forbindelse.
+3. Hold touch-knap 0 nede ved opstart for at tvinge WiFi. Ventetiden afsluttes straks, når trykket registreres. Tvungen WiFi gælder indtil næste genstart.
+4. Oplà'en sender `HELLO:<via>:1`, når opstartskalibreringen er afsluttet og transporten er tilgængelig. Beskeden sendes også ved transportskift og genforbindelse.
+5. WiFi-navn, kode, backend-adresse, port og autentificeringstoken ligger i `arduino_secrets.h` (aldrig i git).
+6. Åbnes en seriel forbindelse efter etableret WiFi, skifter Oplà'en automatisk til USB, medmindre WiFi er tvunget. Lukkes den serielle forbindelse, forsøger Oplà'en igen at forbinde via WiFi.
+
+### Opstartsvindue
+
+Opstartsvinduet er ændret fra de planlagte 2 til maksimalt 5 sekunder for at give spilleren bedre tid til at aktivere touch-knap 0. Ved aktiv Serial kan opstarten fortsætte efter 1 sekund, så USB-brugere ikke skal vente unødvendigt.
+
+### WebSocket og autentificering
+
+- Oplà'en forbinder til `wss://bytebait-test.mercantec.tech/api/opla/ws`.
+- Oplà'en anvender backendens eksisterende tokenbaserede autentificering fra PR #124.
+- Efter etablering af WebSocket-forbindelsen sender Oplà'en `AUTH:<token>`.
+- Token oprettes på spilsiden under Oplà over WiFi.
+- Ved normal USB/WiFi-kommunikation anvendes `WIFI_THROW_PROBE=0`.
+
+### Genforbindelse og beskedkø
+
+- Oplà'en forsøger automatisk at genoprette WiFi-forbindelsen ved forbindelsestab.
+- Nye forbindelsesforsøg udskydes under kamp og kalibrering.
+- Beskedkøen kan indeholde op til 8 udgående beskeder og regulerer afsendelseshastigheden under en aktiv WiFi-forbindelse.
+- Køen tømmes ved forbindelsestab. Beskeder fra perioden uden forbindelse gemmes ikke til senere afsendelse.
+- Et forbindelsesforsøg kan midlertidigt blokere firmwaren. Kast, der udføres under et blokerende forbindelsesforsøg, kan derfor gå tabt.
 
 ## 7. Eksempel
 
@@ -117,6 +138,8 @@ Konsekvenser for spillet:
 - `BUZZ:LOST` afspiller lyden "EEEEEEEUUHH" og afslutter kampfasen. Andre værdier end `LOST` giver `ERR:RANGE`, og kampen fortsætter.
 - Alle beskeder fra spillet har præcis ét argument. Mangler det, er det tomt, eller er der flere dele (`LED`, `LED:`, `LED:RED:EXTRA`, `BUZZ::LOST`, `PING:1:2`), giver det `ERR:ARGS`. `PING` skal have et tal, ellers `ERR:RANGE`.
 - `HOLD:1` kommer, når Oplà'en har holdt sig helt stille i 400 ms, også før fisken bider. Spillet bruger den kun i kampfasen.
+- Browseren husker kun `HOLD` for det aktuelle kast. Ved kampens afslutning, kabelbrud eller niveauskift starter næste kast uden hold, også hvis Oplà’en aldrig sendte `HOLD:0`. Efter kabelbrud vælger spilleren **Connect USB**. Den nye forbindelse gentager ingen lys- eller lydsignaler fra fighten.
+- En skjult fane pauser fightens reaktionstid. De 60 sekunder regnes fortsat fra det oprindelige `THROW`. Er fristen nået ved tilbagekomst, genstarter måleren uden fangst eller tabslyd.
 - Bevægelserne kommer først ca. 150 ms efter, de er startet (Oplà'en måler toppen, før den vælger).
 - `HOOK` = moderat ryk opad, `YANK` = hårdere og hurtigere ryk opad.
 
@@ -125,7 +148,7 @@ Konsekvenser for spillet:
 Kalibreringen ændrer ingen beskeder. Den påvirker kun, hvornår og hvor let Oplà'en sender dem.
 
 - **Ved opstart** venter Oplà'en, til den holdes stille i 1,5 sek. (LED'erne er gule), og gemmer hvilepositionen (grøn). Giver den op efter 6 sek. (rød), bruges standardværdierne.
-- `HELLO:<via>:1` sendes først bagefter. Der kan altså gå op til ca. 7 sek. fra opstart, før spillet hører noget. Spillets 15 sek. timeout på `PONG` er stadig nok.
+- `HELLO:<via>:1` sendes først efter opstartskalibreringen, når transporten er tilgængelig. Ved aktiv USB-forbindelse fra opstart kan der gå ca. 7 sek. fra opstart, før spillet hører noget. Ved WiFi afhænger den samlede opstartstid også af etableringen af netværks- og WebSocket-forbindelsen.
 - **Følsomhed:** fem niveauer (standard 3). Grænserne, der starter et kast eller en bevægelse, divideres med niveauets værdi, så niveau 3 giver præcis værdierne i `config.h`. Grænserne for at være i ro (`HOLD`, og hvornår et kast eller ryk er slut) er de samme på alle niveauer. Niveauet nulstilles ved genstart.
 - **Lysene:** mens Oplà'en selv bruger LED'erne (gul kalibrering, grønt/rødt resultat, lilla niveauvisning), gemmes spillets farver og vises først bagefter.
 - **Berøringsknapper:** pad 1 = mindre følsom, pad 2 = mere følsom, pad 3 = kalibrér igen. Pad 0 er reserveret til at tvinge WiFi (#38). Knapperne ignoreres i kamp-tilstand.

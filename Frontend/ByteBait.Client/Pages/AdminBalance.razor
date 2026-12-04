@@ -1,0 +1,283 @@
+@* Balance the game (S3.7): catch chances and cast multipliers, equipment prices and how many fish each level needs.
+   Only for players with the admin role, and the API checks the role again on every call. *@
+@page "/admin/balance"
+@attribute [Authorize(Roles = Roles.Admin)]
+@using System.Globalization
+@inject AdminClient AdminApi
+
+<PageTitle>Balance | Admin | ByteBait</PageTitle>
+
+<main class="admin-page">
+    <AdminNav />
+    <h1>Balance</h1>
+
+    @if (loadFailed)
+    {
+        <div class="admin-load-error" role="alert">
+            <p class="account-error">
+                @(chances is null ? "Couldn't load the settings." : "Couldn't load the latest settings, so the page may be out of date.")
+            </p>
+            <button type="button" @onclick="LoadAsync" disabled="@sending">Try again</button>
+        </div>
+    }
+
+    @if (chances is null)
+    {
+        @if (!loadFailed)
+        {
+            <p>Loading settings…</p>
+        }
+    }
+    else
+    {
+        <section aria-labelledby="chances-heading">
+            <h2 id="chances-heading">Catch chances</h2>
+            <p>
+                The chance of a rare or legendary fish is its chance times the cast zone's multiplier, and bait from the
+                hub raises it further. Common fish get the rest, so with the best bait it may not pass 100 %.
+                A change counts from the next cast.
+            </p>
+
+            <EditForm Model="chances" OnValidSubmit="SaveChancesAsync" FormName="chances" class="species-form">
+                <DataAnnotationsValidator />
+
+                @if (chancesError is not null)
+                {
+                    <p class="account-error" role="alert">@chancesError.Message</p>
+                    @if (chancesError.Title == AdminClient.ChancesChangedTitle)
+                    {
+                        <button type="button" @onclick="LoadAsync" disabled="@sending">Open the latest version</button>
+                    }
+                }
+
+                <label for="rare">Rare (%)</label>
+                <InputNumber id="rare" @bind-Value="chances.RarePercent" step="0.1" />
+                <ValidationMessage For="() => chances.RarePercent" />
+                <ApiFieldErrors Error="chancesError" Field="rarities" />
+
+                <label for="legendary">Legendary (%)</label>
+                <InputNumber id="legendary" @bind-Value="chances.LegendaryPercent" step="0.1" />
+                <ValidationMessage For="() => chances.LegendaryPercent" />
+
+                <label for="red">Red zone (×)</label>
+                <InputNumber id="red" @bind-Value="chances.Red" step="0.1" />
+                <ValidationMessage For="() => chances.Red" />
+
+                <label for="yellow">Yellow zone (×)</label>
+                <InputNumber id="yellow" @bind-Value="chances.Yellow" step="0.1" />
+                <ValidationMessage For="() => chances.Yellow" />
+
+                <label for="green">Green zone (×)</label>
+                <InputNumber id="green" @bind-Value="chances.Green" step="0.1" />
+                <ValidationMessage For="() => chances.Green" />
+                <ApiFieldErrors Error="chancesError" Field="zones" />
+
+                <div class="species-form-buttons">
+                    <button type="submit" disabled="@sending">@(sending ? "Saving…" : "Save chances")</button>
+                </div>
+            </EditForm>
+
+            <ChanceOutcomes Caption="What a cast in each zone gives without bait" Outcomes="chances.Outcomes" />
+            <ChanceOutcomes Caption="@BestBaitCaption" Outcomes="chances.OutcomesWithBestBait" />
+        </section>
+
+        <section aria-labelledby="equipment-heading">
+            <h2 id="equipment-heading">Equipment prices</h2>
+            <p>A new price counts for new purchases in the hub.</p>
+            <RowSaveMessage Message="@equipmentMessage" Error="equipmentError" />
+
+            <div class="table-scroll">
+                <table>
+                    <thead>
+                        <tr>
+                            <th scope="col">Type</th>
+                            <th scope="col">Name</th>
+                            <th scope="col">Price</th>
+                            <th scope="col"><span class="visually-hidden">Actions</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in equipment)
+                        {
+                            <tr>
+                                <td>@item.Type</td>
+                                <td>@item.Name</td>
+                                <td>
+                                    <label class="visually-hidden" for="price-@item.Id">Price of @item.Name</label>
+                                    <input id="price-@item.Id" type="number" min="0" max="100000" step="1" class="balance-number"
+                                           value="@prices[item.Id]" @onchange="e => Typed(prices, item.Id, e)" />
+                                </td>
+                                <td class="row-actions">
+                                    <button type="button" @onclick="() => SavePriceAsync(item)" disabled="@sending">Save @item.Name</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section aria-labelledby="levels-heading">
+            <h2 id="levels-heading">Fish per level</h2>
+            <p>Progress is counted from the player's catches, so a change counts straight away, also on levels already started.</p>
+            <RowSaveMessage Message="@levelMessage" Error="levelError" />
+
+            <div class="table-scroll">
+                <table>
+                    <thead>
+                        <tr>
+                            <th scope="col">Lane</th>
+                            <th scope="col">Level</th>
+                            <th scope="col">Fish to catch</th>
+                            <th scope="col"><span class="visually-hidden">Actions</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var level in levels)
+                        {
+                            <tr>
+                                <td>@level.LaneNumber. @level.LaneName</td>
+                                <td>@level.Number</td>
+                                <td>
+                                    <label class="visually-hidden" for="fish-@level.Id">Fish to catch on @level.LaneName level @level.Number</label>
+                                    <input id="fish-@level.Id" type="number" min="1" max="1000" step="1" class="balance-number"
+                                           value="@requiredFish[level.Id]" @onchange="e => Typed(requiredFish, level.Id, e)" />
+                                </td>
+                                <td class="row-actions">
+                                    <button type="button" @onclick="() => SaveRequiredFishAsync(level)" disabled="@sending">
+                                        Save @level.LaneName level @level.Number
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    }
+</main>
+
+@code {
+    private CatchChancesForm? chances;
+    private List<AdminEquipment> equipment = [];
+    private List<AdminLevel> levels = [];
+    private bool loadFailed;
+    private bool sending;
+
+    // What is typed in each row, by id. Text, so a half-typed or empty field doesn't throw.
+    private Dictionary<int, string> prices = [];
+    private Dictionary<int, string> requiredFish = [];
+
+    private ApiError? chancesError;
+    private string? equipmentMessage;
+    private ApiError? equipmentError;
+    private string? levelMessage;
+    private ApiError? levelError;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loadFailed = false;
+        try
+        {
+            // All three are fetched before any is shown, so the page never mixes old and new values
+            var newChances = await AdminApi.GetCatchChancesAsync();
+            var newEquipment = await AdminApi.GetEquipmentAsync();
+            var newLevels = await AdminApi.GetLevelsAsync();
+
+            chances = newChances is null ? null : CatchChancesForm.From(newChances);
+            chancesError = null;
+            equipment = newEquipment;
+            levels = newLevels;
+            prices = equipment.ToDictionary(e => e.Id, e => e.Price.ToString(CultureInfo.InvariantCulture));
+            requiredFish = levels.ToDictionary(l => l.Id, l => l.RequiredFish.ToString(CultureInfo.InvariantCulture));
+        }
+        catch (Exception ex) when (ApiError.IsConnectionError(ex))
+        {
+            loadFailed = true;
+        }
+    }
+
+    private async Task SaveChancesAsync()
+    {
+        sending = true;
+        try
+        {
+            chancesError = await AdminApi.SaveCatchChancesAsync(chances!);
+        }
+        finally
+        {
+            sending = false;
+        }
+
+        if (chancesError is null)
+        {
+            await LoadAsync();   // new versions, so the next save isn't seen as an old form
+        }
+    }
+
+    private async Task SavePriceAsync(AdminEquipment item)
+    {
+        if (!TryParse(prices[item.Id], 0, 100_000, out var price))
+        {
+            (equipmentMessage, equipmentError) = (null, Invalid($"The price of {item.Name} must be a whole number from 0 to 100000."));
+            return;
+        }
+
+        (equipmentMessage, equipmentError) = await SaveRowAsync(() => AdminApi.SavePriceAsync(item, price), item.Name);
+    }
+
+    private async Task SaveRequiredFishAsync(AdminLevel level)
+    {
+        var name = $"{level.LaneName} level {level.Number}";
+        if (!TryParse(requiredFish[level.Id], 1, 1000, out var fish))
+        {
+            (levelMessage, levelError) = (null, Invalid($"Fish to catch on {name} must be a whole number from 1 to 1000."));
+            return;
+        }
+
+        (levelMessage, levelError) = await SaveRowAsync(() => AdminApi.SaveRequiredFishAsync(level, fish), name);
+    }
+
+    // Saves one row and fetches everything again, also when another admin saved first: one value is quick to
+    // type again, so the row just shows their value instead of asking the admin to open it again
+    private async Task<(string? Message, ApiError? Error)> SaveRowAsync(Func<Task<ApiError?>> save, string name)
+    {
+        sending = true;
+        ApiError? error;
+        try
+        {
+            error = await save();
+        }
+        finally
+        {
+            sending = false;
+        }
+
+        if (error is null)
+        {
+            await LoadAsync();
+            return ($"{name} saved.", null);
+        }
+
+        if (AdminClient.ChangedByAnotherAdmin(error))
+        {
+            await LoadAsync();
+            return (null, Invalid($"Another admin changed {name} in the meantime. Their value is shown now."));
+        }
+
+        return (null, error);
+    }
+
+    private static void Typed(Dictionary<int, string> values, int id, ChangeEventArgs e) =>
+        values[id] = e.Value?.ToString() ?? "";
+
+    private static bool TryParse(string text, int min, int max, out int value) =>
+        int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value) && value >= min && value <= max;
+
+    private static ApiError Invalid(string message) => new(message, new Dictionary<string, string[]>());
+
+    private string BestBaitCaption =>
+        string.Create(CultureInfo.InvariantCulture, $"With the best bait in the hub (×{chances!.BestBaitScale:0.##})");
+}

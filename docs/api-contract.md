@@ -256,7 +256,62 @@ Ugyldige værdier giver `400` med fejl på feltet (`errors.rightSideG` osv.).
 | Metode | URL | Beskrivelse |
 |--------|-----|-------------|
 | `GET` | `/api/lanes` | De fire baner med niveauer, krav (antal fisk), spillerens fremskridt og om banen er låst op |
-| `GET` | `/api/lanes/{laneId}/weather` | Det aktuelle vejr i banens by (cachet pr. by), se nedenfor. Vejrets effekter på spillet kommer i S3.4 |
+| `GET` | `/api/lanes/{laneId}/weather` | Det aktuelle vejr i banens by (cachet pr. by) og vejrets effekter på spillet (S3.4), se nedenfor |
+
+#### Baner og niveauer (S3.2 – backend lavet)
+
+<!-- BESLUTNING | af: @Bmantaz | berører: S3.2 (#31, Andreas @Zikka1987), S2.5 (#21) | ejer af beslutningen: @Bmantaz (S3.2, #31) -->
+> [!NOTE]
+> **BESLUTNING fra Bjarke (@Bmantaz) i S3.2 (#31).** Påvirker spillets banevalg (#31, Andreas @Zikka1987) og fighten (#21).
+> Oplåsning sker **trin for trin**, og **serveren afviser** et låst niveau:
+> - Bane 1, niveau 1 er altid åben.
+> - Niveau 2 åbner, når niveau 1 på samme bane er klaret.
+> - En bane åbner, når banen med nummeret lige før er klaret (begge niveauer).
+> - `POST /api/levels/{levelId}/start` og `POST /api/casts` med `levelId` på et låst niveau giver `409` med `title: "Level is locked"`. Et øvekast uden `levelId` virker altid.
+>
+> Fremskridtet gemmes ikke, men tælles fra spillerens fangede fisk (se [datamodellen](data-model.md)). Hæver admin kravet på et klaret niveau, kan det næste niveau derfor blive låst igen.
+
+`GET /api/lanes` kræver login. Svaret er banerne sorteret efter nummer, med spillerens fremskridt på hvert niveau:
+
+```json
+[
+  {
+    "id": 1,
+    "number": 1,
+    "name": "Nordborg Sø",
+    "city": "Nordborg",
+    "unlocked": true,
+    "completed": false,
+    "levels": [
+      { "id": 1, "number": 1, "requiredFish": 5, "caughtFish": 5, "completed": true, "unlocked": true },
+      { "id": 2, "number": 2, "requiredFish": 5, "caughtFish": 1, "completed": false, "unlocked": true }
+    ]
+  },
+  {
+    "id": 2,
+    "number": 2,
+    "name": "Gudenåen",
+    "city": "Silkeborg",
+    "unlocked": false,
+    "completed": false,
+    "levels": [
+      { "id": 3, "number": 1, "requiredFish": 7, "caughtFish": 0, "completed": false, "unlocked": false },
+      { "id": 4, "number": 2, "requiredFish": 8, "caughtFish": 0, "completed": false, "unlocked": false }
+    ]
+  }
+]
+```
+
+| Felt | Betydning |
+|------|-----------|
+| `unlocked` (bane) | Banen før er klaret. Bane 1 er altid åben |
+| `completed` (bane) | Alle banens niveauer er klaret |
+| `levels[].id` | Det `levelId`, spillet sender til `POST /api/levels/{levelId}/start` og `POST /api/casts` |
+| `levels[].caughtFish` | Fangede fisk på niveauet (mistede tæller ikke, solgte og gemte tæller stadig) |
+| `levels[].completed` | `caughtFish` ≥ `requiredFish` |
+| `levels[].unlocked` | Banen er åben, og niveauet før på banen er klaret. Niveau 1 er åben, når banen er |
+
+Spillet kan hente listen igen efter en fangst, hvor `progress.completed` blev `true`, for at se, om næste niveau eller bane er åbnet.
 
 #### Vejr pr. bane (S2.9 – lavet)
 
@@ -288,7 +343,16 @@ Vejret hentes fra Open-Meteo for banens by og caches i 10 minutter pr. by. Kræv
   "weatherCode": 61,
   "isDay": true,
   "observedAt": "2026-11-18T10:15:00Z",
-  "stale": false
+  "stale": false,
+  "effects": {
+    "windy": true,
+    "rain": true,
+    "storm": false,
+    "greenZoneScale": 0.75,
+    "biteWaitScale": 0.5,
+    "biteWindowScale": 1.25,
+    "fightStrength": 1.0
+  }
 }
 ```
 
@@ -302,10 +366,30 @@ Vejret hentes fra Open-Meteo for banens by og caches i 10 minutter pr. by. Kræv
 | `isDay` | boolean | `false`, når det er mørkt i byen (nat i spillet) |
 | `observedAt` | string | Tidspunktet for målingen (ISO 8601, UTC) |
 | `stale` | boolean | `true`, hvis Open-Meteo ikke svarede, og det er det sidst hentede vejr |
+| `effects` | object | Vejrets effekter på spillet (S3.4), se nedenfor |
 
 **Fejl:**
 - `404` hvis banen ikke findes
 - `503` hvis Open-Meteo ikke svarer, og der aldrig er hentet vejr for byen. Spillet kan så bruge klart vejr og prøve igen senere
+
+#### Vejrets effekter (S3.4 – lavet)
+
+Serveren regner effekterne ud fra vejret, så spillet og valget af fisk altid er enige. De kommer i `effects` på vejret og i `weatherEffects` på et kast på et niveau (se [Kast på et niveau](#kast-på-et-niveau)). Er der intet vejr for byen, er det klart vejr: alle tal er `1.0`, og alle flag er `false`.
+
+| Vejr | Hvornår | Effekt | Felt |
+|------|---------|--------|------|
+| Blæst | Vind fra 6 m/s | Den grønne zone i kastemåleren er 75 % af normal | `windy`, `greenZoneScale: 0.75` |
+| Hård blæst | Vind fra 11 m/s | Den grønne zone er 50 % af normal | `greenZoneScale: 0.5` |
+| Regn | Nedbør over 0,1 mm eller WMO-kode 51–67 og 80–82 (støvregn, regn, byger). Sne tæller ikke | Fisken bider hurtigere: ventetiden før biddet og pauserne mellem nappene halveres, og biddet varer 25 % længere | `rain`, `biteWaitScale: 0.5`, `biteWindowScale: 1.25` |
+| Storm | Vind fra 14 m/s eller WMO-kode 95–99 (tordenvejr) | Større fisk og hårdere fights. Fisken trækkes mod artens maks. størrelse (i snit 2/3 af vejen fra min til maks. mod 1/2 i klart vejr), og fisken trækker 50 % hårdere | `storm`, `fightStrength: 1.5` |
+
+- Spillet gør selv den grønne zone mindre (omkring midten), ganger ventetiderne i bid-forløbet med `biteWaitScale` og biddets varighed med `biteWindowScale`. Fighten bruger `gear.fightStrength` fra kastet, hvor stormen og linen (S3.5) er regnet sammen.
+- Den større fisk i storm vælger serveren, når fisken trækkes ved kastet, så spillet ikke kan snyde.
+
+<!-- BESLUTNING | af: @Bmantaz | berører: S2.4 (#20), S2.5 (#21), S3.3 (#32) | ejer af beslutningen: @Bmantaz (S3.4, #33) -->
+> [!NOTE]
+> **BESLUTNING fra Bjarke (@Bmantaz) i S3.4 (#33).** Påvirker S2.4 og S2.5 (krogning og fight) og S3.3 (vis vejr, Andreas @Zikka1987).
+> "Regn giver flere bid" betyder, at fisken bider hurtigere. Et kast giver stadig altid en fisk. Grænserne for blæst, regn og storm står i tabellen ovenfor og i `WeatherEffects` i backend.
 
 <!-- FORSLAG | af: @Bmantaz | berører: S3.2 (#31) | ejer: @Zikka1987, @Bmantaz | status: ikke besluttet -->
 > [!WARNING]
@@ -352,7 +436,9 @@ Endpoints kræver login og antiforgery-token (S2.13). De arbejder altid på den 
 | `caughtFish` | number | Antal fisk, spilleren har fanget på niveauet (mistede fisk tæller ikke) |
 | `completed` | boolean | `true`, når `caughtFish` ≥ `requiredFish` |
 
-**Fejl:** `404` hvis niveauet ikke findes.
+**Fejl:**
+- `404` hvis niveauet ikke findes
+- `409` med `title: "Level is locked"`, hvis spilleren ikke har låst niveauet op endnu (S3.2, se [Baner og niveauer](#baner-og-niveauer-s32--backend-lavet))
 
 #### Kast på et niveau
 
@@ -368,7 +454,9 @@ Endpoints kræver login og antiforgery-token (S2.13). De arbejder altid på den 
 ```
 
 - `levelId` er valgfrit, så kast uden niveau (som i sprint 1) stadig virker. Kun et kast med `levelId` kan ende i en fangst.
-- **Fejl:** `400` med `errors.levelId`, hvis niveauet ikke findes.
+- **Fejl:**
+  - `400` med `errors.levelId`, hvis niveauet ikke findes
+  - `409` med `title: "Level is locked"`, hvis spilleren ikke har låst niveauet op endnu (S3.2)
 
 **Response `201 Created`** for et kast på et niveau (S2.8):
 
@@ -386,12 +474,29 @@ Endpoints kræver login og antiforgery-token (S2.13). De arbejder altid på den 
     "rarity": "rare",
     "weightKg": 2.41,
     "lengthCm": 50.6
+  },
+  "weatherEffects": {
+    "windy": false,
+    "rain": true,
+    "storm": false,
+    "greenZoneScale": 1.0,
+    "biteWaitScale": 0.5,
+    "biteWindowScale": 1.25,
+    "fightStrength": 1.0
+  },
+  "gear": {
+    "rodPower": 1,
+    "baitPower": 0,
+    "linePower": 1,
+    "fightStrength": 0.8
   }
 }
 ```
 
 - `fish` er den fisk, der sidder på krogen. Spillet bruger den til krogning og fight og viser den, når den er fanget.
-- `levelId` og `fish` er `null` for et kast uden niveau. `fish` er også `null`, hvis banen ingen fiskearter har.
+- `weatherEffects` er vejrets effekter i banens by, som fisken blev valgt med (S3.4). Spillet bruger dem til bid, så det er de samme effekter som for fisken. Se [Vejrets effekter](#vejrets-effekter-s34--lavet).
+- `gear` er det udstyr, kastet blev lavet med (S3.5). **`gear.fightStrength` er det tal, fighten skal bruge:** hvor hårdt fisken trækker, med både storm og line regnet med (`weatherEffects.fightStrength` × linens træk). Se [Udstyrets effekt](#udstyrets-effekt-s35--lavet).
+- `levelId`, `fish`, `weatherEffects` og `gear` er `null` for et kast uden niveau. `fish` er også `null`, hvis banen ingen fiskearter har.
 
 **Sådan vælges fisken (S2.8)**
 
@@ -399,7 +504,7 @@ Endpoints kræver login og antiforgery-token (S2.13). De arbejder altid på den 
 2. **Sjældenhed:** sjælden = basischance × zonens multiplikator, legendarisk = basischance × zonens multiplikator, almindelig = resten op til 100 %. Med startdataene (0,20 og 0,05) giver rød 100/0/0 %, gul 75/20/5 % og grøn 62,5/30/7,5 %.
 3. Findes der ingen art med den trukne sjældenhed på dybden, bruges den næste lavere (legendarisk → sjælden → almindelig), og ellers den næste højere. Et kast får altid en fisk, hvis banen har arter.
 4. **Art:** én af de passende arter, alle lige sandsynlige.
-5. **Størrelse:** vægt og længde trækkes mellem artens min og max med samme tilfældige andel, så en tung fisk også er lang.
+5. **Størrelse:** vægt og længde trækkes mellem artens min og max med samme tilfældige andel, så en tung fisk også er lang. I storm (S3.4) trækkes andelen mod max: i snit 2/3 i stedet for 1/2.
 
 Chancer og multiplikatorer læses fra databasen ved hvert kast, så ændringer i admin-panelet (S3.7) gælder med det samme.
 
@@ -457,27 +562,120 @@ Chancer og multiplikatorer læses fra databasen ved hvert kast, så ændringer i
 > **BESLUTNING fra Bjarke (@Bmantaz) i S2.8 (#24).** Påvirker S2.4 (#20) og S2.5 (#21, Andreas @Zikka1987).
 > Fisken forudbestemmes på serveren med RNG i det øjeblik, kastet gemmes – ud fra kastets zone, fangstchancerne og kast-multiplikatoren. Spillet får fisken i svaret fra `POST /api/casts` og kender den derfor før krogning og fight. Klienten sender aldrig art eller størrelse, så man ikke kan snyde. `POST /api/catches` gemmer kun, om fisken blev fanget eller mistet.
 
-### Hub (S3.5)
+### Hub (S3.5 – lavet)
 
 | Metode | URL | Beskrivelse |
 |--------|-----|-------------|
-| `GET` | `/api/hub` | Spillerens penge, usolgte fisk, eget udstyr og udstyr til salg |
-| `POST` | `/api/hub/sell` | Sælg fisk: `{ "catchIds": [1, 2, 3] }` |
-| `POST` | `/api/hub/buy` | Køb udstyr: `{ "equipmentId": 4 }`. `409` hvis der ikke er penge nok |
+| `GET` | `/api/hub` | Spillerens penge, usolgte fisk, alt udstyr i butikken (med om spilleren ejer og bruger det) og spillerens udstyr |
+| `POST` | `/api/hub/sell` | Sælg fisk: `{ "catchIds": [1, 2, 3] }`. Svar: hub'en efter salget |
+| `POST` | `/api/hub/buy` | Køb udstyr: `{ "equipmentId": 4 }`. Svar: hub'en efter købet |
 
-### Akvarium (S3.6)
+Endpoints kræver login, og `POST` kræver antiforgery-token. De arbejder altid på den spiller, der er logget ind. Siden ligger på `/hub` i spillet.
 
-<!-- FORSLAG | af: @Bmantaz | berører: S3.6 (#35) | ejer: @Juuul999 | status: ikke besluttet -->
-> [!WARNING]
-> **FORSLAG fra Bjarke (@Bmantaz) – ikke besluttet.**
-> Berører S3.6 (#35, Frederik @Juuul999). Hele tabellen nedenfor er et forslag.
+**Response `200 OK`** (alle tre)
+
+```json
+{
+  "money": 150,
+  "fish": [
+    {
+      "catchId": 12,
+      "speciesId": 1,
+      "name": "Perch",
+      "rarity": "common",
+      "weightKg": 0.65,
+      "lengthCm": 27.5,
+      "laneNumber": 1,
+      "caughtAt": "2026-12-01T10:15:00Z",
+      "price": 10
+    }
+  ],
+  "equipment": [
+    { "id": 1, "type": "rod", "name": "Carbon Rod", "price": 200, "power": 1, "owned": true, "inUse": true },
+    { "id": 4, "type": "rod", "name": "Boat Rod", "price": 700, "power": 2, "owned": false, "inUse": false }
+  ],
+  "gear": { "rodPower": 1, "baitPower": 0, "linePower": 0 }
+}
+```
+
+| Felt | Betydning |
+|------|-----------|
+| `fish` | Spillerens fangede fisk, der hverken er solgt eller i akvariet. Nyeste først. Mistede fisk er ikke med |
+| `fish[].price` | Hvad hub'en betaler for fisken lige nu, se nedenfor |
+| `equipment` | Alt udstyr i butikken: stang, madding, line, billigst først inden for hver type |
+| `equipment[].inUse` | Det bedste udstyr af hver type, spilleren ejer. Det er det, der bruges |
+| `gear` | Styrken (power) på det udstyr, spilleren fisker med. `0`, hvis spilleren intet ejer af typen |
+
+**Salg**
+- Alle fisk sælges på én gang, eller ingen af dem. Prisen gemmes på fangsten (`sold_for`), og pengene lægges til spillerens penge.
+- **Pris:** artens pris × fiskens størrelse inden for artens grænser, fra 50 % for den mindste til 150 % for den største, rundet til hele penge. Artens aktuelle pris bruges, så en ændring i admin-panelet gælder med det samme.
+- `404` (`Fish not found`), hvis en fangst ikke findes eller er en anden spillers.
+- `409` (`Fish can't be sold`), hvis en fisk blev mistet, allerede er solgt eller er i akvariet. Også hvis den samme fisk sælges to steder på samme tid.
+- `400`, hvis `catchIds` er tom eller har over 100 id'er.
+
+**Køb**
+- Man kan eje hvert stykke udstyr én gang. Pengene trækkes kun, hvis der er nok, så to køb på samme tid ikke kan bruge de samme penge.
+- `404`, hvis udstyret ikke findes. `409` (`Not enough money`), hvis der ikke er penge nok. `409` (`Already owned`), hvis spilleren allerede ejer det.
+
+#### Udstyrets effekt (S3.5 – lavet)
+
+| Type | Effekt pr. styrke | Hvem bruger den |
+|------|-------------------|-----------------|
+| Stang | Større fisk. Størrelsen trækkes mod artens maks., halvt så meget som storm (styrke 1: i snit 60 % af vejen mod 50 % uden stang) | Serveren, når fisken vælges |
+| Madding | +25 % chance for sjældne og legendariske fisk (ganges på zonens multiplikator) | Serveren, når fisken vælges |
+| Line | Fisken trækker 20 % svagere i fighten, dog aldrig under 20 % af sit træk | Spillet, via `gear.fightStrength` på kastet |
+
+Startdataene har 3 trin af hver type:
+
+| Trin | Stang | Madding | Line |
+|------|-------|---------|------|
+| 1 (styrke 1) | Carbon Rod, 200 | Nightcrawler, 50 | Braided Line, 150 |
+| 2 (styrke 2) | Boat Rod, 700 | Shrimp, 250 | Fluorocarbon Line, 500 |
+| 3 (styrke 3) | Big Game Rod, 1600 | Live Bait, 700 | Steel Leader, 1200 |
+
+<!-- BESLUTNING | af: @Bmantaz | berører: S2.5 (#21), S3.7 (#36), S4.2 (#44) | ejer af beslutningen: @Bmantaz (S3.5, #34) -->
+> [!NOTE]
+> **BESLUTNING fra Bjarke (@Bmantaz) i S3.5 (#34).** Påvirker S2.5 (fight, Andreas @Zikka1987), S3.7 (admin, Frederik @Juuul999) og S4.2 (balancering).
+> Fiskens pris følger størrelsen (50–150 % af artens pris). Udstyret virker som i tabellen ovenfor, og der er 3 trin af hver type. Priserne kan rettes i admin (S3.7). Styrken kan ikke rettes i admin og balanceres i S4.2.
+
+### Akvarium (S3.6 – lavet)
+
+<!-- BESLUTNING | af: @Juuul999 | berører: S3.6 (#35), S2.5 (#21) | bygger på Bjarkes forslag -->
+> [!NOTE]
+> **BESLUTNING fra Frederik (@Juuul999) i S3.6 (#35).** Bygger på Bjarkes forslag. Delingen kan også stoppes, og det delte akvarium viser spillerens brugernavn, fordi spilleren selv har valgt at dele det. Spillets fangstskærm (#21) og hub'en (#123) kan sende en fisk til akvariet med `POST /api/aquarium`.
 
 | Metode | URL | Beskrivelse |
 |--------|-----|-------------|
-| `GET` | `/api/aquarium` | Spillerens fisk i akvariet (art, størrelse, sted, tidspunkt) |
-| `POST` | `/api/aquarium` | Flyt en fangst til akvariet i stedet for at sælge den: `{ "catchId": 1 }` |
-| `DELETE` | `/api/aquarium/{catchId}` | Fjern en fisk fra akvariet |
-| `GET` | `/api/aquarium/shared/{shareCode}` | Et delt akvarium. Kræver ikke login |
+| `GET` | `/api/aquarium` | Spillerens fisk i akvariet, de fangede fisk, der kan gemmes (`canKeep`), og delingskoden (`shareCode`, `null` hvis ikke delt) |
+| `POST` | `/api/aquarium` | Flyt en fangst til akvariet i stedet for at sælge den: `{ "catchId": 1 }`. Svar: akvariet |
+| `DELETE` | `/api/aquarium/{catchId}` | Tag en fisk ud af akvariet igen, så den kan sælges. Svar: akvariet |
+| `POST` | `/api/aquarium/share` | Del akvariet. Svar: `{ "shareCode": "AbC123xyz0" }`. Deles det igen, er det samme kode |
+| `DELETE` | `/api/aquarium/share` | Stop delingen. Gamle links holder op med at virke. Svar: `204` |
+| `GET` | `/api/aquarium/shared/{shareCode}` | Et delt akvarium: `{ "userName": "...", "fish": [...] }`. Kræver ikke login |
+
+En fisk har art, sjældenhed, størrelse, sted og tidspunkt:
+
+```json
+{
+  "catchId": 4,
+  "speciesId": 2,
+  "name": "Pike",
+  "rarity": "legendary",
+  "weightKg": 7.5,
+  "lengthCm": 91.2,
+  "laneNumber": 1,
+  "laneName": "Nordborg Lake",
+  "levelNumber": 2,
+  "caughtAt": "2026-12-02T09:15:00Z"
+}
+```
+
+- Alt andet end det delte akvarium kræver login og gælder kun spillerens egne fisk. `POST` og `DELETE` kræver antiforgery-token.
+- `404` for en fisk, der ikke findes, og for en anden spillers fisk, ligesom i hub'en.
+- `409` med titlen `Fish can't be kept`, hvis fisken er mistet, solgt eller allerede i akvariet. Tjekket sker i samme SQL-sætning som flytningen, så et salg i hub'en på samme tid ikke også går igennem.
+- `404` for en delingskode, der ikke findes eller er stoppet. Svaret er det samme i begge tilfælde.
+- Delingskoden er 10 tegn (A–Z, a–z, 0–9), lavet med en kryptografisk tilfældighedsgenerator, så et link ikke kan gættes.
+- Det delte akvarium viser kun brugernavnet og fiskene i akvariet, ikke penge, udstyr eller fisk uden for akvariet.
 
 ### Admin (S2.11, S3.7, S3.8)
 
@@ -530,19 +728,135 @@ Alle admin-endpoints kræver login og rollen `admin`: `401` uden login og `403` 
 
 En ændring gælder kun nye kast. Fanget fisk beholder deres vægt og længde, og solgte fisk beholder prisen (`sold_for`).
 
-#### Resten af admin (S3.7, S3.8)
+#### Balancering (S3.7 – lavet)
 
-<!-- FORSLAG | af: @Bmantaz | berører: S3.7 (#36), S3.8 (#37) | ejer: @Juuul999 | status: ikke besluttet -->
-> [!WARNING]
-> **FORSLAG fra Bjarke (@Bmantaz) – ikke besluttet.**
-> Berører S3.7 (#36) og S3.8 (#37, Frederik @Juuul999). Hele tabellen nedenfor er et forslag.
+<!-- BESLUTNING | af: @Juuul999 | berører: S3.7 (#36) | bygger på Bjarkes forslag -->
+> [!NOTE]
+> **BESLUTNING fra Frederik (@Juuul999) i S3.7 (#36).** Bygger på Bjarkes forslag. Udstyr og niveauer har også `GET`, så admin-panelet kan vise listerne. Kun prisen på udstyr kan rettes: `power` hører til hub'en og spillogikken.
 
 | Metode | URL | Beskrivelse |
 |--------|-----|-------------|
-| `GET`, `PUT` | `/api/admin/catch-chances` | Fangstchancer og kast-multiplikatorer |
-| `PUT` | `/api/admin/equipment/{id}` | Ret pris på udstyr |
-| `PUT` | `/api/admin/levels/{id}` | Ret antal fisk pr. niveau |
-| `GET` | `/api/admin/stats/catches` | Antal fangster pr. art og bane |
+| `GET`, `PUT` | `/api/admin/catch-chances` | Fangstchancer og kast-multiplikatorer. Gemmes samlet |
+| `GET` | `/api/admin/equipment` | Udstyret med pris, sorteret efter type og navn |
+| `PUT` | `/api/admin/equipment/{id}` | Ret prisen: `{ "price": 250, "version": 1234 }` |
+| `GET` | `/api/admin/levels` | Niveauerne med banens nummer og navn, sorteret efter bane og niveau |
+| `PUT` | `/api/admin/levels/{id}` | Ret antal fisk: `{ "requiredFish": 6, "version": 1234 }` |
+
+`GET` og `PUT /api/admin/catch-chances` har samme body, så panelet kan sende det, det fik, tilbage med de nye tal. `GET` har også `bestBaitScale`: hvor meget den bedste madding i hub'en hæver chancerne (1 + 0,25 pr. styrke, så ×1,75 med styrke 3). `PUT` ignorerer den:
+
+```json
+{
+  "rarities": [
+    { "rarity": "rare", "baseChance": 0.2, "version": 1234 },
+    { "rarity": "legendary", "baseChance": 0.05, "version": 1235 }
+  ],
+  "zones": [
+    { "zone": "red", "multiplier": 0, "version": 1236 },
+    { "zone": "yellow", "multiplier": 1, "version": 1237 },
+    { "zone": "green", "multiplier": 1.5, "version": 1238 }
+  ]
+}
+```
+
+| Felt | Krav |
+|------|------|
+| `rarities` | Præcis én `rare` og én `legendary`. `baseChance` 0–1 (0,2 = 20 %) |
+| `zones` | Præcis én `red`, `yellow` og `green`. `multiplier` 0–10 |
+| Begge | `rare` + `legendary` gange den største `multiplier` gange den bedste madding i hub'en må højst være 100 %. Almindelige fisk får resten (se [datamodellen](data-model.md)) |
+| `price` | 0–100000 |
+| `requiredFish` | 1–1000 |
+| `version` | Den `version`, rækken havde, da formularen blev åbnet. Kræves ved alle `PUT` |
+
+**Fejl:**
+- `400` ved ugyldige felter (`errors.<felt>`). Over 100 % står under `errors.rarities`
+- `404` hvis udstyret eller niveauet ikke findes
+- `409` med titlen `Catch chances have changed`, `Equipment has changed` eller `Level has changed`, hvis en anden har gemt, efter formularen blev åbnet. Intet bliver gemt
+
+**Hvornår gælder det:**
+- Chancer og multiplikatorer gælder fra næste kast. Fisken vælges ved kastet
+- En ny pris gælder nye køb i hub'en
+- Antal fisk gælder med det samme, også på niveauer, spilleren er i gang med, fordi fremskridtet tælles ud fra fangsterne
+
+#### Statistik (S3.8 – lavet)
+
+<!-- BESLUTNING | af: @Juuul999 | berører: S3.8 (#37) | bygger på Bjarkes forslag -->
+> [!NOTE]
+> **BESLUTNING fra Frederik (@Juuul999) i S3.8 (#37).** Bygger på Bjarkes forslag. Svaret har også fiskene pr. kastzone, så admin kan sammenligne dem med fangstchancerne. Tallene pr. bane lægger admin-panelet selv sammen fra arterne, fordi en art kun findes på én bane.
+
+| Metode | URL | Beskrivelse |
+|--------|-----|-------------|
+| `GET` | `/api/admin/stats/catches` | Antal fisk på krogen, fanget og mistet pr. art, og sjældenhed pr. kastzone |
+
+```json
+{
+  "species": [
+    { "id": 1, "laneNumber": 1, "laneName": "Nordborg Sø", "name": "Perch", "rarity": "common", "depth": "shallow", "hooked": 42, "caught": 30, "lost": 8 }
+  ],
+  "zones": [
+    { "zone": "red", "common": 9, "rare": 0, "legendary": 0 },
+    { "zone": "yellow", "common": 25, "rare": 7, "legendary": 1 },
+    { "zone": "green", "common": 8, "rare": 4, "legendary": 2 }
+  ]
+}
+```
+
+| Felt | Betydning |
+|------|-----------|
+| `species` | Alle arter, også dem ingen har fået på krogen endnu. Sorteret efter bane, dybde (lavt før dybt) og sjældenhed |
+| `hooked` | Kast, hvor serveren valgte arten. `hooked` minus `caught` og `lost` er fights, der aldrig blev afsluttet |
+| `caught`, `lost` | Hvordan fightene endte. Solgte fisk og fisk i akvariet tæller stadig som fanget |
+| `zones` | Altid tre rækker: `red`, `yellow`, `green`. Antal fisk på krogen af hver sjældenhed ved kast i zonen |
+
+- Intet gemmes til statistikken. Tallene tælles fra `casts` og `catches` ved hvert kald, så de altid passer med fangsterne.
+- Sjældenheden er artens sjældenhed nu. Har admin rettet en arts sjældenhed, tæller dens gamle kast under den nye.
+- Madding hæver chancen for sjældne og legendariske fisk, så tallene pr. zone kan ligge lidt over chancerne uden madding.
+
+## Oplà over WiFi (S3.9 – backend lavet)
+
+Backend-delen af #38. Oplà'en og spillet i browseren holder hver en WebSocket åben til serveren, og serveren sender protokollinjerne ([protocol.md](protocol.md)) uændret videre mellem dem. Serveren læser ikke spillets beskeder. Firmwaren og spillets WiFi-forbindelse laves i #38 (Abdi @AssisDk).
+
+<!-- BESLUTNING | af: @Bmantaz | berører: S3.9 (#38) | ejer: @AssisDk -->
+> [!NOTE]
+> **BESLUTNING fra Bjarke (@Bmantaz).** Påvirker S3.9 (#38, Abdi @AssisDk).
+> Oplà'en finder sin spiller med et token, som spilleren laver i spillet og lægger i `arduino_secrets.h`. Forbindelsen er WebSocket (WSS) både fra Oplà'en og fra browseren.
+
+### Token
+
+| Metode | URL | Beskrivelse |
+|--------|-----|-------------|
+| `GET` | `/api/account/opla-token` | `{ "hasToken": true, "createdAt": "...", "connected": false }`. `connected` er `true`, når spillerens Oplà er forbundet over WiFi |
+| `POST` | `/api/account/opla-token` | Laver et nyt token: `201` med `{ "token": "<32 tegn>", "createdAt": "..." }`. Tokenet vises kun her. Det gamle holder op med at virke, og en Oplà forbundet med det afbrydes |
+| `DELETE` | `/api/account/opla-token` | Fjerner tokenet (`204`), og en forbundet Oplà afbrydes |
+
+Kræver login, og `POST`/`DELETE` kræver antiforgery-token. Tokenet er 32 tegn base64url (`A-Z`, `a-z`, `0-9`, `-`, `_`). Serveren gemmer kun SHA-256 af det. I spillet ligger det under "Oplà over WiFi" på spilsiden, som også viser linjerne til `arduino_secrets.h`:
+
+```c
+#define SECRET_HOST "bytebait-test.mercantec.tech"
+#define SECRET_PORT 443
+#define SECRET_OPLA_TOKEN "<tokenet>"
+```
+
+### Oplà'ens WebSocket: `wss://<host>/api/opla/ws`
+
+Oplà'en viser, hvilken spiller den tilhører, på én af to måder:
+1. Headeren `Authorization: Bearer <token>` i WebSocket-handshaket. Forkert token giver `401`, før forbindelsen åbnes.
+2. Kan biblioteket ikke sende den header: første besked efter forbindelsen er `AUTH:<token>`, inden for 5 sek. Forkert token eller ingen besked lukker forbindelsen (`1008`).
+
+Tokenet må aldrig stå i URL'en, hvor proxyer logger det.
+
+### Spillets WebSocket: `wss://<host>/api/opla/browser/ws`
+
+Kræver login (login-cookien sendes automatisk) og at siden er fra samme site (`Origin`), ellers `401`/`403`.
+
+### Regler for begge WebSockets
+
+- Én tekstbesked = én protokollinje. `\r\n` til sidst fjernes. Linjer, der ikke er 1–32 printbare ASCII-tegn, smides væk.
+- En besked over 64 bytes eller en binær besked lukker forbindelsen. Over 50 linjer pr. sekund lukker den også.
+- Én Oplà og én browser pr. spiller. En ny forbindelse erstatter den gamle (genforbindelse eller en ny fane), og den gamle lukkes (`1008`).
+- **Fra serveren til browseren:** `LINK:UP`, når spillerens Oplà er forbundet, og `LINK:DOWN`, når den ikke er. Det sendes, så snart browseren forbinder, og hver gang Oplà'en kommer eller går.
+- En linje til en side, der ikke er forbundet, smides væk, ligesom over USB med en Oplà, der ikke sidder i.
+- Serveren sender en WebSocket-ping hvert 15. sek., så Cloudflare ikke lukker en stille forbindelse. Spillets `PING`/`PONG` (protokollen afsnit 4) virker som over USB.
+- Forbindelserne ligger i API'ets hukommelse, så API'et skal køre som én instans (det gør det på Dokploy).
 
 ## WiFi-kasteprøve til #4
 
