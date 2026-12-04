@@ -3,7 +3,8 @@ using System.Collections.Concurrent;
 namespace ByteBait.Api.Weather;
 
 // Weather for one lane. Stale = Open-Meteo didn't answer, so this is the last weather we got.
-public record LaneWeather(WeatherLane Lane, CurrentWeather Weather, bool Stale);
+// Overridden = the admin has set the weather by hand (WeatherOverrides, only on Test-ByteBait).
+public record LaneWeather(WeatherLane Lane, CurrentWeather Weather, bool Stale, bool Overridden = false);
 
 // Gives each lane the current weather in its town without spamming Open-Meteo:
 // - The weather is cached per town for 10 minutes, so at most 4 calls to Open-Meteo every 10 minutes.
@@ -12,8 +13,10 @@ public record LaneWeather(WeatherLane Lane, CurrentWeather Weather, bool Stale);
 //   Only if we have never got any weather for the town is the result null (the endpoint answers 503).
 // - After a failure we wait 1 minute before calling Open-Meteo again, so a slow or broken Open-Meteo
 //   doesn't make every request wait for the timeout.
+// - An override from the admin (WeatherOverrides) wins over the real weather. The cache keeps the real weather meanwhile.
 // Registered as a singleton, so the cache is shared by all requests.
-public class WeatherService(OpenMeteoClient openMeteo, TimeProvider time, ILogger<WeatherService> logger)
+public class WeatherService(
+    OpenMeteoClient openMeteo, WeatherOverrides overrides, TimeProvider time, ILogger<WeatherService> logger)
 {
     public static readonly TimeSpan CacheDuration = TimeSpan.FromMinutes(10);
 
@@ -28,7 +31,19 @@ public class WeatherService(OpenMeteoClient openMeteo, TimeProvider time, ILogge
 
     private readonly ConcurrentDictionary<int, SemaphoreSlim> _fetchLocks = new();
 
+    // The weather the game uses: the admin's override if there is one, otherwise the real weather
     public async Task<LaneWeather?> GetAsync(WeatherLane lane, CancellationToken cancellationToken)
+    {
+        if (overrides.TryGet(lane.LaneId, out var overridden))
+        {
+            return new LaneWeather(lane, overridden, Stale: false, Overridden: true);
+        }
+
+        return await GetRealAsync(lane, cancellationToken);
+    }
+
+    // The real weather from Open-Meteo (cached), also while the lane has an override, so the admin can compare
+    public async Task<LaneWeather?> GetRealAsync(WeatherLane lane, CancellationToken cancellationToken)
     {
         if (TryAnswerWithoutFetching(lane, out var answer))
         {

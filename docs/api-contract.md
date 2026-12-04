@@ -344,6 +344,7 @@ Vejret hentes fra Open-Meteo for banens by og caches i 10 minutter pr. by. Kræv
   "isDay": true,
   "observedAt": "2026-11-18T10:15:00Z",
   "stale": false,
+  "overridden": false,
   "effects": {
     "windy": true,
     "rain": true,
@@ -366,6 +367,7 @@ Vejret hentes fra Open-Meteo for banens by og caches i 10 minutter pr. by. Kræv
 | `isDay` | boolean | `false`, når det er mørkt i byen (nat i spillet) |
 | `observedAt` | string | Tidspunktet for målingen (ISO 8601, UTC) |
 | `stale` | boolean | `true`, hvis Open-Meteo ikke svarede, og det er det sidst hentede vejr |
+| `overridden` | boolean | `true`, hvis admin har sat vejret på banen i hånden (kun på Test-ByteBait, se [Vejr-override](#vejr-override-kun-test-bytebait)). Spillet kan vise, at det ikke er det rigtige vejr |
 | `effects` | object | Vejrets effekter på spillet (S3.4), se nedenfor |
 
 **Fejl:**
@@ -677,7 +679,7 @@ En fisk har art, sjældenhed, størrelse, sted og tidspunkt:
 - Delingskoden er 10 tegn (A–Z, a–z, 0–9), lavet med en kryptografisk tilfældighedsgenerator, så et link ikke kan gættes.
 - Det delte akvarium viser kun brugernavnet og fiskene i akvariet, ikke penge, udstyr eller fisk uden for akvariet.
 
-### Admin (S2.11, S3.7, S3.8)
+### Admin (S2.11, S3.7, S3.8, vejr-override)
 
 Alle admin-endpoints kræver login og rollen `admin`: `401` uden login og `403` uden rollen. `POST`, `PUT` og `DELETE` kræver også antiforgery-token.
 
@@ -810,6 +812,57 @@ En ændring gælder kun nye kast. Fanget fisk beholder deres vægt og længde, o
 - Intet gemmes til statistikken. Tallene tælles fra `casts` og `catches` ved hvert kald, så de altid passer med fangsterne.
 - Sjældenheden er artens sjældenhed nu. Har admin rettet en arts sjældenhed, tæller dens gamle kast under den nye.
 - Madding hæver chancen for sjældne og legendariske fisk, så tallene pr. zone kan ligge lidt over chancerne uden madding.
+
+#### Vejr-override (kun Test-ByteBait)
+
+Admin kan sætte vejret på en bane i hånden, så vejrets effekter kan vises, uanset hvad vejret er i byen. Det virker kun på Test-ByteBait (`Staging`) og lokalt (`Development`). På Main-ByteBait svarer alle tre endpoints `404`, som om de ikke fandtes.
+
+| Metode | URL | Beskrivelse |
+|--------|-----|-------------|
+| `GET` | `/api/admin/weather` | De fire baner med det rigtige vejr og admins vejr (eller `null`) |
+| `PUT` | `/api/admin/weather/{laneId}` | Sæt vejret på banen. Svar: `200` med banen som i `GET` |
+| `DELETE` | `/api/admin/weather/{laneId}` | Tilbage til det rigtige vejr. Svar: `204` |
+
+`PUT` tager de samme værdier, som Open-Meteo giver, så effekterne regnes ud præcis som for det rigtige vejr (se [Vejrets effekter](#vejrets-effekter-s34--lavet)):
+
+```json
+{
+  "temperature": 3,
+  "windSpeed": 16,
+  "windGusts": 25,
+  "precipitation": 4,
+  "weatherCode": 95,
+  "isDay": false
+}
+```
+
+| Felt | Krav |
+|------|------|
+| `temperature` | −50 til 50 °C |
+| `windSpeed` | 0–60 m/s |
+| `windGusts` | 0–80 m/s |
+| `precipitation` | 0–100 mm |
+| `weatherCode` | WMO-kode 0–99 |
+| `isDay` | `true` eller `false` |
+
+Svaret på `PUT` og hver række i `GET`. `real` og `override` har samme felter som [Vejr pr. bane](#vejr-pr-bane-s29--lavet):
+
+```json
+{
+  "laneId": 2,
+  "city": "Silkeborg",
+  "real": { "laneId": 2, "city": "Silkeborg", "windSpeed": 2.0, "overridden": false },
+  "override": { "laneId": 2, "city": "Silkeborg", "windSpeed": 16.0, "overridden": true }
+}
+```
+
+- `real` er vejret fra Open-Meteo (`null`, hvis det aldrig er hentet). `override` er admins vejr eller `null`.
+- Spillet og valget af fisk bruger admins vejr, så længe det er sat: `GET /api/lanes/{laneId}/weather` svarer med `overridden: true`, og et kast på banen får effekterne fra det.
+- Vejret gemmes kun i serverens hukommelse. Det gælder, til admin fjerner det, eller serveren genstarter.
+
+**Fejl:**
+- `400` ved ugyldige felter (`errors.<felt>`)
+- `404` med titlen `Lane not found`, hvis banen ikke findes, og `404` med titlen `Not found` på Main-ByteBait
 
 ## Oplà over WiFi (S3.9 – backend lavet)
 

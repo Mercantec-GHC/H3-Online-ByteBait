@@ -13,6 +13,8 @@ public record WeatherDto(
     bool IsDay,
     DateTime ObservedAt,
     bool Stale,
+    // True when the admin has set the weather by hand (only on Test-ByteBait), so the game can say it isn't real
+    bool Overridden,
     WeatherEffects Effects)
 {
     public static WeatherDto From(LaneWeather result) => new(
@@ -26,5 +28,6 @@ public record WeatherDto(
         result.Weather.IsDay,
         result.Weather.ObservedAt,
         result.Stale,
+        result.Overridden,
         WeatherEffects.From(result.Weather));
 }
