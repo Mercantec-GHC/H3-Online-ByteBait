@@ -1,0 +1,175 @@
+@* How often each fish is caught (S3.8), so the admin can see whether the balancing on the Balance page works.
+   Only for players with the admin role, and the API checks the role again. *@
+@page "/admin/stats"
+@attribute [Authorize(Roles = Roles.Admin)]
+@using System.Globalization
+@inject AdminClient AdminApi
+
+<PageTitle>Statistics | Admin | ByteBait</PageTitle>
+
+<main class="admin-page">
+    <AdminNav />
+    <h1>Statistics</h1>
+
+    @if (loadFailed)
+    {
+        <div class="admin-load-error" role="alert">
+            <p class="account-error">
+                @(stats is null ? "Couldn't load the statistics." : "Couldn't load the latest statistics, so the numbers may be out of date.")
+            </p>
+            <button type="button" @onclick="LoadAsync" disabled="@loading">Try again</button>
+        </div>
+    }
+
+    @if (stats is null)
+    {
+        @if (!loadFailed)
+        {
+            <p>Loading statistics…</p>
+        }
+    }
+    else
+    {
+        <p>
+            Counted from every cast and fight so far. A fish is hooked when the server picks it for a cast, and a
+            fight that was never finished counts as neither caught nor lost.
+        </p>
+        <button type="button" @onclick="LoadAsync" disabled="@loading">@(loading ? "Updating…" : "Update")</button>
+
+        <section aria-labelledby="zones-heading">
+            <h2 id="zones-heading">Rarity per cast zone</h2>
+            <p>
+                Compare with the catch chances on the <a href="admin/balance">Balance</a> page. Players with bait get
+                more rare and legendary fish, so the numbers can be a bit above the chances without bait.
+            </p>
+
+            <div class="table-scroll">
+                <table>
+                    <caption>Share of the fish hooked in each zone</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Zone</th>
+                            <th scope="col">Fish hooked</th>
+                            <th scope="col">Common</th>
+                            <th scope="col">Rare</th>
+                            <th scope="col">Legendary</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var zone in stats.Zones)
+                        {
+                            <tr>
+                                <th scope="row">@Capitalized(zone.Zone)</th>
+                                <td>@zone.Hooked</td>
+                                <td>@Percent(zone.Percentages?.Common)</td>
+                                <td>@Percent(zone.Percentages?.Rare)</td>
+                                <td>@Percent(zone.Percentages?.Legendary)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section aria-labelledby="lanes-heading">
+            <h2 id="lanes-heading">Per lane</h2>
+            <p>Catch rate is the fish caught out of the fights that ended. A low rate means the fights on the lane are hard.</p>
+
+            <div class="table-scroll">
+                <table>
+                    <caption>Catches per lane</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Lane</th>
+                            <th scope="col">Hooked</th>
+                            <th scope="col">Caught</th>
+                            <th scope="col">Lost</th>
+                            <th scope="col">Catch rate</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var lane in stats.Lanes)
+                        {
+                            <tr>
+                                <th scope="row">@lane.LaneNumber. @lane.LaneName</th>
+                                <td>@lane.Hooked</td>
+                                <td>@lane.Caught</td>
+                                <td>@lane.Lost</td>
+                                <td>@Percent(lane.CatchRate)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section aria-labelledby="species-heading">
+            <h2 id="species-heading">Per species</h2>
+
+            <div class="table-scroll">
+                <table>
+                    <caption>Catches per species</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Lane</th>
+                            <th scope="col">Species</th>
+                            <th scope="col">Rarity</th>
+                            <th scope="col">Depth</th>
+                            <th scope="col">Hooked</th>
+                            <th scope="col">Caught</th>
+                            <th scope="col">Lost</th>
+                            <th scope="col">Catch rate</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var species in stats.Species)
+                        {
+                            <tr>
+                                <td>@species.LaneNumber. @species.LaneName</td>
+                                <th scope="row">@species.Name</th>
+                                <td>@species.Rarity</td>
+                                <td>@species.Depth</td>
+                                <td>@species.Hooked</td>
+                                <td>@species.Caught</td>
+                                <td>@species.Lost</td>
+                                <td>@Percent(species.CatchRate)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    }
+</main>
+
+@code {
+    private CatchStats? stats;
+    private bool loadFailed;
+    private bool loading;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        loadFailed = false;
+        try
+        {
+            stats = await AdminApi.GetCatchStatsAsync();
+        }
+        catch (Exception ex) when (ApiError.IsConnectionError(ex))
+        {
+            loadFailed = true;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    // A dash when there is nothing to count yet, so 0 % isn't mistaken for "never caught"
+    private static string Percent(double? percent) =>
+        percent is { } value ? string.Create(CultureInfo.InvariantCulture, $"{value:0.#} %") : "–";
+
+    private static string Capitalized(string text) => char.ToUpperInvariant(text[0]) + text[1..];
+}

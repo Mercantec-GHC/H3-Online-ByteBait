@@ -51,8 +51,14 @@ turns down rare and legendary over 100 % in the best zone before anything is sen
 together. A price or a level is saved one row at a time, and if another admin saved that row first, the page
 shows their value instead.
 
+`/admin/stats` shows how often each fish is caught (#37), so the admin can see whether the balancing works.
+One table shows each rarity's share of the fish hooked in each cast zone, to compare with the catch chances on
+`/admin/balance`. The others show hooked, caught, lost and catch rate per lane and per species. Catch rate is
+caught out of the fights that ended. **Update** fetches the numbers again.
+
 [Admin tests in Chrome](#cast-saving-tests-in-chrome) run like the cast tests:
-`node --test Frontend/ByteBait.Client.Tests/browser/admin-panel.test.cjs` and `admin-balance.test.cjs`.
+`node --test Frontend/ByteBait.Client.Tests/browser/admin-panel.test.cjs`, `admin-balance.test.cjs` and
+`admin-stats.test.cjs`.
 
 The login cookie is `HttpOnly`,
 so the client asks `GET /api/account/me` who is signed in (`PlayerAuthenticationStateProvider`).
