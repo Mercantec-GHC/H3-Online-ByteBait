@@ -1,13 +1,27 @@
-@* Owns one level or practice session, from the meter to the hooked cast passed to the fight. *@
+@* Displays the active fight immediately and updates level progress when the API confirms its result. *@
 @implements IAsyncDisposable
+@using System.Globalization
 @using ByteBait.Client.Casts
 @inject IJSRuntime JS
+@inject CatchClient Catches
 @inject ILogger<FishingSession> Logger
 
-<p id="meter-description" class="game-description">
-    @(ShowingFloat ? "Watch the float. Pull when it disappears and two rings appear." :
-        "Follow the black needle. Green in the center, yellow on either side, red at the ends.")
+<p id="meter-description" class="game-description @(phase == "fighting" ? "fight-instruction" : null)" aria-live="polite" aria-atomic="true">
+    @(phase switch
+    {
+        "fighting" => fightInstruction,
+        "finished" => "Choose Cast again to return to the meter.",
+        "saving" or "fishing" or "hooked" => "Watch the float. Pull when it disappears and two rings appear.",
+        _ => "Follow the black needle. Green in the center, yellow on either side, red at the ends."
+    })
 </p>
+@if (phase == "fighting")
+{
+    <div class="fight-readout">
+        <span>Distance: @(distance?.ToString(CultureInfo.InvariantCulture))</span>
+        <span>Last pull: @(lastPull ?? "—")</span>
+    </div>
+}
 <div class="canvas-frame">
     <canvas @ref="gameCanvas" id="game-canvas" width="320" height="180" role="img"
             aria-label="Casting meter" aria-describedby="meter-description">
@@ -16,11 +30,11 @@
 </div>
 
 <div class="meter-controls" role="group" aria-label="Casting controls">
-    @if (phase == "hooked")
+    @if (phase is "hooked" or "finished")
     {
         <button type="button" @onclick='() => ControlAsync("castAgain")'>Cast again</button>
     }
-    else if (!ShowingFloat)
+    else if (phase is not ("saving" or "fishing" or "fighting"))
     {
         <button type="button" @onclick='() => ControlAsync("start")' disabled='@(phase is not ("ready" or "paused"))'>
             @(phase == "paused" ? "Resume meter" : "Start meter")
@@ -37,10 +51,34 @@
     {
         <p>@status</p>
     }
+    @if (phase != "fighting" && distance is { } currentDistance)
+    {
+        <p>Distance: @currentDistance.ToString(CultureInfo.InvariantCulture)</p>
+    }
+    @if (phase != "fighting" && lastPull is not null)
+    {
+        <p>Last pull: @lastPull</p>
+    }
+    @if (catchSave is { Progress: null } unconfirmed)
+    {
+        <p>@(ShowingSubmittedFight ? "Catch save could not be confirmed." : "The previous fight's save could not be confirmed.")</p>
+        @if (unconfirmed.TimedOutAfterPost)
+        {
+            <p>The server may already have saved it.</p>
+        }
+    }
+    else if (ShowingSubmittedFight)
+    {
+        <p>@(catchSave is null ? "Saving catch result…" : "Catch result saved.")</p>
+    }
+    @if (progress is not null)
+    {
+        <p>Level progress: @progress.CaughtFish / @progress.RequiredFish</p>
+    }
 </div>
 @if (game is not null)
 {
-    <UsbController GameController="game" LevelId="LevelId" HookReceived="HandleHookAsync" />
+    <UsbController GameController="game" LevelId="LevelId" />
 }
 
 @code {
@@ -53,9 +91,16 @@
     private Task initialization = Task.CompletedTask;
     private string phase = "loading";
     private string? outcome;
+    private double? distance;
+    private string? fightInstruction;
+    private string? lastPull;
+    private int? lastSubmittedCastId;
+    private CatchSaveResult? catchSave;
+    private CatchProgress? progress;
     private bool disposed;
 
-    private bool ShowingFloat => phase is "saving" or "fishing" or "hooked";
+    private bool ShowingSubmittedFight => phase == "finished" && hookedCast is not null && hookedCast.CastId == lastSubmittedCastId;
+
     private string? Status => phase switch
     {
         "loading" => "Loading casting meter…",
@@ -63,6 +108,7 @@
         "running" => "Meter running.",
         "paused" => "Meter paused.",
         "fishing" => "Cast in progress.",
+        "fighting" => "Fight in progress.",
         "loadError" => "Unable to load the casting meter.",
         "controlError" => "Unable to control the casting meter.",
         _ => null
@@ -72,6 +118,8 @@
         "scared" => "Fish scared away",
         "escaped" => "Fish escaped",
         "hooked" when LevelId is null || hookedCast is not null => "Fish hooked",
+        "caught" => "Fish caught",
+        "lost" => "Fish lost",
         "expired" => "Controller motion window expired. Cast again.",
         "disconnected" => "Cast ended when USB disconnected.",
         _ => null
@@ -107,23 +155,44 @@
     }
 
     [JSInvokable]
-    public void OnGameState(string nextPhase, string? result, HookedCast? cast)
+    public void OnGameState(string nextPhase, string? result, HookedCast? cast, double? fightDistance, string? instruction, string? pull)
     {
         if (disposed) return;
+        // Claim only the fish that was fighting on this page before processing the terminal callback.
+        if (nextPhase == "finished" && phase == "fighting" && result is "caught" or "lost"
+            && LevelId == 1 && cast is { LevelId: 1, CastId: > 0 } && hookedCast?.CastId == cast.CastId
+            && lastSubmittedCastId != cast.CastId)
+        {
+            lastSubmittedCastId = cast.CastId;
+            catchSave = null;
+            _ = SaveCatchAsync(new SaveCatchRequest(cast.CastId, result), cast.LevelId);
+        }
         phase = nextPhase;
         outcome = result;
-        hookedCast = cast; // Available to the fight only on a successful level hook.
+        hookedCast = cast;
+        distance = fightDistance;
+        fightInstruction = instruction;
+        // Keep the physical reading available after the timed round, until the next cast.
+        lastPull = nextPhase is "fighting" or "finished" || result == "expired" ? pull ?? lastPull : null;
         StateHasChanged();
     }
 
-    private Task HandleHookAsync(double receivedAtMs) => ControlAsync("hook", receivedAtMs);
+    private async Task SaveCatchAsync(SaveCatchRequest request, int levelId)
+    {
+        var result = await Catches.SaveAsync(request, levelId);
+        if (disposed) return;
+        // Progress belongs to the level. Only the latest finished fight owns its save message.
+        if (result.Progress is { } confirmed) progress = confirmed;
+        if (lastSubmittedCastId == request.CastId) catchSave = result;
+        StateHasChanged();
+    }
 
-    private async Task ControlAsync(string command, params object?[] args)
+    private async Task ControlAsync(string command)
     {
         if (disposed || game is null) return;
         try
         {
-            await game.InvokeVoidAsync(command, args);
+            await game.InvokeVoidAsync(command);
         }
         catch (JSException exception)
         {

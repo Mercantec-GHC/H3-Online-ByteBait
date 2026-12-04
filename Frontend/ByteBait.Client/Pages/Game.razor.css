@@ -54,6 +54,20 @@
     background: #112b37;
 }
 
+.game-content ::deep .fight-instruction {
+    margin-bottom: 0.25rem;
+    color: #f3edd0;
+    font-size: clamp(1.25rem, 3vw, 1.75rem);
+    font-weight: bold;
+}
+
+.game-content ::deep .fight-readout {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.5rem;
+    margin-bottom: 0.75rem;
+}
+
 .game-content ::deep #game-canvas {
     display: block;
     width: 100%;

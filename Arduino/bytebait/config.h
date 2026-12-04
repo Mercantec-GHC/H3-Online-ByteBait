@@ -38,9 +38,12 @@ const unsigned long MOTION_MAX_LOCKOUT_MS = 1000;  // the pause ends at this tim
 const float HOOK_G = 0.9f;
 const float YANK_G = 2.0f;
 
-// Sideways pull: the sideways peak must reach TILT_G and be at least TILT_RATIO times the upward peak.
-const float TILT_G     = 0.7f;
-const float TILT_RATIO = 0.8f;
+// A sharp sideways impulse counts immediately. An ordinary pull needs a smaller acceleration
+// sustained in one direction so a single noisy sample cannot reel the fish in.
+const float TILT_G = 0.7f;
+const float PULL_G = 0.22f;
+const unsigned long PULL_CONFIRM_MS = 40;
+const float TILT_RATIO = 0.8f;         // distinguish a side pull from a qualifying vertical hook/yank
 
 // ---------- Player calibration from the game (S3.17) ----------
 // The game asks for one measurement at a time (CAL:REST, CAL:MOVE) and works out the player's motions itself.
@@ -80,7 +83,7 @@ const float         CAL_DRIFT_G      = 0.10f;  // the orientation must stay this
 const unsigned long CAL_FEEDBACK_MS  = 600;    // how long the green (done) / red (gave up) LEDs are shown
 
 // Sensitivity: 5 levels. The limits that start a throw or a motion (TRIGGER_G, MIN/MAX_PEAK_G, MOTION_TRIGGER_G,
-// HOOK_G, YANK_G, TILT_G) are divided by the value, so a higher value = more sensitive. The limits for being
+// HOOK_G, YANK_G, TILT_G, PULL_G) are divided by the value, so a higher value = more sensitive. The limits for being
 // still (QUIET_G, STILL_DELTA_G, MOVE_DELTA_G) are fixed: holding still is the same for everyone.
 // Level 3 (index 2, value 1.0) gives exactly the limits above.
 const uint8_t SENS_LEVEL_COUNT = 5;
