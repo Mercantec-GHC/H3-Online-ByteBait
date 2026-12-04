@@ -7,3 +7,4 @@
 #define SECRET_HOST "bytebait-test.mercantec.tech"
 #define SECRET_PORT 443
 #define SECRET_PROBE_ID ""  // Copy the test ID from the open browser tab.
+#define SECRET_OPLA_TOKEN "" // Token from the ByteBait account page.

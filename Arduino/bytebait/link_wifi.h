@@ -1,12 +1,12 @@
 #pragma once
 #include <Arduino.h>
+// WebSocket transport over WiFiNINA and ArduinoHttpClient.
+// Connection attempts are allowed only when mayBlock is true.
+// Incoming text messages are exposed as newline-terminated protocol lines.
 
-// S3.9 (#38): WiFi (WiFiNINA) and an open connection to Dokploy over HTTPS/WSS.
-// Spike #4: a new HTTPS request per message takes about 3.5 s, so the connection MUST be kept open.
-
-void wifiBegin();                       // start the WiFi connection (credentials from arduino_secrets.h)
-void wifiUpdate();                      // call in loop(): reconnect without blocking
-bool wifiConnected();                   // WiFi + server connection up
-bool wifiAvailable();
-int  wifiRead();
-void wifiWriteLine(const char* line);
+void wifiBegin();                                                // check the settings in arduino_secrets.h
+void wifiUpdate(bool wantWifi, bool mayBlock, bool log);         // call in loop(): connect, reconnect, send, receive
+bool wifiConnected();                                            // WebSocket opened and AUTH sent
+bool wifiAvailable();                                            // a byte from the game is waiting
+int  wifiRead();                                                 // one byte (each line from the game ends with \n), -1 if none
+void wifiWriteLine(const char* line);                            // queue one line (no \n) for the server

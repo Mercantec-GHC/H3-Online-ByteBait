@@ -88,7 +88,7 @@ const float   SENS_LEVELS[SENS_LEVEL_COUNT] = { 0.6f, 0.8f, 1.0f, 1.25f, 1.6f };
 const uint8_t SENS_DEFAULT_LEVEL = 2;
 const unsigned long CAL_LEVEL_SHOW_MS = 800;   // how long the purple level LEDs are shown
 
-// Touch pads on the Carrier (0-4). Pad 0 is kept free (planned: hold at start to force WiFi, #38).
+// Touch pads on the Carrier (0-4). Pad 0 is reserved for forcing WiFi during startup (#38).
 const bool    CAL_BUTTONS  = true;             // false = ignore the touch pads
 const uint8_t CAL_BTN_LESS  = 1;               // less sensitive
 const uint8_t CAL_BTN_MORE  = 2;               // more sensitive
@@ -105,7 +105,18 @@ const unsigned long BUZZ_SLIDE_MS = 600;   // length of the "UUHH" part (pitch f
 const unsigned long BUZZ_SLIDE_STEP_MS = 30; // the falling pitch changes this often (tone() restarts the timer on every call)
 
 // ---------- WiFi (S3.9, #38) ----------
-// TODO(#38): timeouts, pause between reconnect attempts (WiFi credentials live in arduino_secrets.h)
+// WiFi credentials, server host, port and Opla token
+// live in arduino_secrets.h (never in git).
+// Communication uses a secure WebSocket (WSS).
+
+const unsigned long LINK_USB_WAIT_MS = 5000;  // Maximum startup window
+const unsigned long LINK_USB_READY_MS = 1000; // Minimum startup window when Serial is active
+const uint8_t LINK_FORCE_WIFI_PAD = 0;         // Touch pad 0 during startup to force WiFi
+
+const unsigned long WIFI_JOIN_TIMEOUT_MS = 10000; // WiFi network connection timeout
+const unsigned long WIFI_RETRY_MS = 5000;         // Delay between connection attempts
+const uint8_t WIFI_QUEUE_LINES = 8;               // Maximum queued outgoing messages
+const unsigned long WIFI_SERVICE_MS = 10;         // WebSocket service interval
 
 // ---------- Fine-tuning (S4.4, #46) ----------
 // TODO(#46): adjust the values above after the user test (write before/after in the PR)
