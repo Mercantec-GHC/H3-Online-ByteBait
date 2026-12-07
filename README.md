@@ -2,7 +2,7 @@
 
 Afsluttende projekt på H3 – et online retro-fiskespil med Arduino-integration.
 
-Efter login viser forsiden banekort for Nordborg Sø, Gudenåen ved Silkeborg, Ringkøbing Havn og åbent hav ved Vejle. Serveren afgør, hvilke baner og niveauer spilleren har låst op, og sender dem til forsiden via `GET /api/lanes`. En ny spiller begynder på Nordborg Sø. Vælg **Back to home** på spilsiden for at skifte fiskeplads. [Vejledning til banevalg](Frontend/README.md#choosing-a-fishing-spot)
+Efter login viser forsiden banekort for Nordborg Sø, Gudenåen ved Silkeborg, Ringkøbing Havn og åbent hav ved Vejle. Hvert kort viser spillerens fangster og målet for hvert af banens to niveauer. Serveren afgør via `GET /api/lanes`, hvilke niveauer spilleren kan vælge eller genspille. En ny spiller begynder på Nordborg Sø. Vælg **Back to home** på spilsiden for at skifte niveau eller fiskeplads. [Vejledning til banevalg](Frontend/README.md#choosing-a-fishing-spot)
 
 ## Struktur
 

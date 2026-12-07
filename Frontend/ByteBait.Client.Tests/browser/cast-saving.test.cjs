@@ -18,9 +18,13 @@ const lanesUrl = new URL("/api/lanes", gameUrl).href;
 // An already progressed player can reach each scene. The real API tests use the player's actual unlocks.
 function playableLanes({ riverLevel = 3, harbourLevel = 5, seaLevel = 7 } = {}) {
     const names = ["Nordborg Sø", "Gudenåen", "Ringkøbing Havn", "Open sea off Vejle"];
+    const targets = [[5, 5], [7, 8], [10, 10], [12, 13]];
     return [[1, 2], [riverLevel, 4], [harbourLevel, 6], [seaLevel, 8]].map((ids, i) => ({
         number: i + 1, name: names[i], unlocked: true,
-        levels: ids.map((id, j) => ({ id, number: j + 1, completed: true, unlocked: true })),
+        levels: ids.map((id, j) => ({
+            id, number: j + 1, completed: true, unlocked: true,
+            requiredFish: targets[i][j], caughtFish: targets[i][j],
+        })),
     }));
 }
 

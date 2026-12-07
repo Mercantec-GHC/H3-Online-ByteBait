@@ -36,20 +36,21 @@ standalone client with controlled account, lane and cast responses. See the
 ## Choosing a fishing spot
 
 After sign-in, the home page reads `GET /api/lanes` and shows one card per spot.
-New players can open Nordborg Sø and see the other three marked **Locked**. Click
-an available card or press Tab and Enter. **Play level 2**, for example, opens the
-first unfinished, unlocked level using its ID from the server. **Replay level 1**
-opens the first unlocked level of a completed spot. An open spot with no playable
-level shows **Unavailable**. The game checks access again when the level opens.
+Each card lists both levels and shows your saved catches and the target for each.
+New players can choose **Nordborg Sø → Play level 1**. The other seven levels show
+**Locked**. Once you finish the first level, the same card offers **Replay level 1**
+and **Play level 2**. Click the level you want or use Tab and Enter. Each link opens
+the level ID supplied by the server, and the game checks access again on entry.
+A spot with no levels shows **Unavailable**.
 
 After a hook or fight, **Cast again** starts the meter on the same level. To change
 spots, choose **Back to home** next to **Casting meter**. The cards reload your
-current progress. Pick an unlocked card, then start the meter and choose **Connect USB**
+current progress. Pick an unlocked level, then start the meter and choose **Connect USB**
 again on the new game page. If the lane lookup fails, choose
 **Try again**. If the login expires, sign in again to see the account’s spots.
 The [lane API contract](../docs/api-contract.md) describes the unlock and completion fields.
 
-![A new player's fishing spots with Nordborg Sø available and the other three locked](../docs/screenshots/fishing-spots.png)
+![Nordborg Sø offers Replay level 1 at 5/5 fish and Play level 2 at 2/5. Both levels at each of the other three spots are locked.](../docs/screenshots/fishing-spots.png)
 
 ## Accounts
 
@@ -565,8 +566,9 @@ node --test Frontend/ByteBait.Client.Tests/browser/fishing-spots.test.cjs
 ```
 
 The home page tests use controlled progress for a new and an experienced player.
-They open the cards with a mouse and keyboard, compare the thumbnails to the game
-scenes and cover retry, sign-in, sign-out and late responses during navigation.
+They open both levels on all four cards with a mouse and keyboard, compare the
+thumbnails to the game scenes and check the counts after a target change and reload.
+They also cover locked links, retry, sign-in, sign-out and late responses during navigation.
 One cast test follows the visible links from home to Ringkøbing Havn, through both
 nibbles, the bite and **Cast again**, then back home to Gudenåen. It checks that the
 new USB session starts at zero throws and that each throw posts its own level ID once.

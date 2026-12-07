@@ -6,23 +6,29 @@ const { chromium } = require("playwright-core");
 const home = `http://localhost:${process.env.BYTEBAIT_TEST_PORT ?? 5173}/`;
 const player = { id: "c99bd18c-6e24-441b-a18e-d98fe21f23cb", userName: "angler", roles: [], money: 0 };
 const spots = [
-    { name: "Nordborg Sø", id: 1, water: [73, 122, 128] },
-    { name: "Gudenåen", id: 3, water: [54, 92, 101] },
-    { name: "Ringkøbing Havn", id: 5, water: [66, 108, 112] },
-    { name: "Open sea off Vejle", id: 7, water: [49, 92, 117] },
+    { name: "Nordborg Sø", ids: [1, 42], targets: [5, 5], water: [73, 122, 128] },
+    { name: "Gudenåen", ids: [3, 4], targets: [7, 8], water: [54, 92, 101] },
+    { name: "Ringkøbing Havn", ids: [5, 6], targets: [10, 10], water: [66, 108, 112] },
+    { name: "Open sea off Vejle", ids: [7, 72], targets: [12, 13], water: [49, 92, 117] },
 ];
 let browser;
 before(async () => { browser = await chromium.launch({ channel: "chrome" }); });
 after(async () => { await browser?.close(); });
 
 function lanes(experienced) {
-    return spots.map(({ name, id }, i) => ({
-        number: i + 1, name, unlocked: experienced || i === 0,
-        levels: [
-            { number: 1, id, unlocked: experienced || i === 0, completed: experienced },
-            { number: 2, id: i === 3 ? 72 : id + 1, unlocked: experienced, completed: experienced && i < 3 },
-        ],
-    }));
+    return spots.map(({ name, ids, targets }, i) => {
+        const unlocked = experienced || i === 0;
+        return {
+            number: i + 1, name, unlocked,
+            levels: ids.map((id, j) => {
+                const completed = experienced && (i < 3 || j === 0);
+                return {
+                    number: j + 1, id, unlocked: experienced || (i === 0 && j === 0), completed,
+                    requiredFish: targets[j], caughtFish: completed ? targets[j] : 0,
+                };
+            }),
+        };
+    });
 }
 
 async function openHome(t, { signedIn = true, width = 1280, handleLanes, handleMe } = {}) {
@@ -84,31 +90,72 @@ async function checkWater(canvas, rgb) {
     }, { element: await canvas.elementHandle(), rgb }, { timeout: 5000 });
 }
 
-test("a new player can play Nordborg and reads the other three spots as locked", async t => {
-    let experienced = false;
-    const page = await openHome(t, { handleLanes: route => route.fulfill({ json: lanes(experienced) }) });
-    const menu = picker(page);
-    await page.getByRole("heading", { name: "Choose a fishing spot" }).waitFor();
-    const play = menu.getByRole("link", { name: /Nordborg Sø.*Play level 1/ });
-    await play.waitFor();
-    assert.equal(await menu.getByRole("link").count(), 1);
-    assert.equal(await menu.getByText("Locked", { exact: true }).count(), 3);
-    for (const spot of spots) await checkWater(menu.getByRole("listitem").filter({ hasText: spot.name }).locator("canvas"), spot.water);
-    await tabTo(page, play);
-    await page.keyboard.press("Tab");
-    assert.ok(await practice(page).evaluate(el => el === document.activeElement), "Tab skips all locked spots");
+test("Nordborg offers replay and play together and rechecks an increased target on reload", async t => {
+    const progress = lanes(false);
+    const [first, second] = progress[0].levels;
+    Object.assign(first, { caughtFish: 5, completed: true });
+    Object.assign(second, { caughtFish: 2, unlocked: true });
+    const page = await openHome(t, { handleLanes: route => route.fulfill({ json: progress }) });
+    const card = picker(page).getByRole("listitem").filter({ hasText: "Nordborg Sø" });
+    await card.getByRole("link").first().waitFor();
+    assert.equal(await card.getByRole("link").count(), 2, "both Nordborg levels are selectable");
+    const replay = card.getByRole("link", { name: /Nordborg Sø.*Replay level 1/ });
+    const play = card.getByRole("link", { name: /Nordborg Sø.*Play level 2/ });
+    assert.equal(await replay.getAttribute("href"), "/game?levelId=1");
+    assert.equal(await play.getAttribute("href"), "/game?levelId=42");
+    await card.getByText("5/5 fish caught", { exact: true }).waitFor();
+    await card.getByText("2/5 fish caught", { exact: true }).waitFor();
     await play.click();
     await page.getByText("Meter ready.", { exact: true }).waitFor();
-    assert.equal(page.url(), home + "game?levelId=1");
     await checkWater(page.locator("#game-canvas"), spots[0].water);
-    experienced = true;
+    assert.equal(page.url(), home + "game?levelId=42");
     await page.getByRole("link", { name: "Back to home" }).click();
-    await menu.getByRole("link", { name: /Open sea off Vejle.*Play level 2/ }).waitFor();
-    assert.equal(await menu.getByRole("link").count(), 4);
+    await play.waitFor();
+    Object.assign(first, { requiredFish: 6, completed: false });
+    second.unlocked = false;
+    await page.reload();
+    await card.getByText("5/6 fish caught", { exact: true }).waitFor();
+    await card.getByText("2/5 fish caught", { exact: true }).waitFor();
+    await card.getByText("Locked", { exact: true }).waitFor();
+    assert.equal(await card.getByRole("link").count(), 1);
+    assert.equal(await card.getByRole("link").getAttribute("href"), "/game?levelId=1");
+    await page.goto(home + "game?levelId=42");
+    await page.getByText("This level is locked.", { exact: true }).waitFor();
+    assert.equal(await page.locator("#game-canvas").count(), 0);
 });
 
 for (const [width, input] of [[1280, "mouse"], [390, "keyboard"]]) {
-    test(`an experienced player opens all four scenes by ${input} at ${width}px`, async t => {
+    test(`a new player can choose only Nordborg level 1 by ${input} at ${width}px`, async t => {
+        let experienced = false;
+        const page = await openHome(t, { width, handleLanes: route => route.fulfill({ json: lanes(experienced) }) });
+        const menu = picker(page);
+        const play = menu.getByRole("link", { name: /Nordborg Sø.*Play level 1/ });
+        await play.waitFor();
+        assert.equal(await menu.getByRole("link").count(), 1);
+        assert.equal(await menu.getByText("Locked", { exact: true }).count(), 7);
+        for (const spot of spots) {
+            const card = menu.getByRole("listitem").filter({ hasText: spot.name });
+            await checkWater(card.locator("canvas"), spot.water);
+            assert.deepEqual(await card.getByText(/fish caught$/).allTextContents(), spot.targets.map(n => `0/${n} fish caught`));
+        }
+        if (input === "mouse") await play.click();
+        else {
+            await tabTo(page, play);
+            await page.keyboard.press("Tab");
+            assert.ok(await practice(page).evaluate(el => el === document.activeElement), "Tab skips all locked levels");
+            await page.keyboard.press("Shift+Tab");
+            await page.keyboard.press("Enter");
+        }
+        await page.getByText("Meter ready.", { exact: true }).waitFor();
+        assert.equal(page.url(), home + "game?levelId=1");
+        await checkWater(page.locator("#game-canvas"), spots[0].water);
+        experienced = true;
+        await page.getByRole("link", { name: "Back to home" }).click();
+        await menu.getByRole("link", { name: /Open sea off Vejle.*Play level 2/ }).waitFor();
+        assert.equal(await menu.getByRole("link").count(), 8);
+    });
+
+    test(`an experienced player opens both levels at all four spots by ${input} at ${width}px`, async t => {
         const page = await openHome(t, { width, handleLanes: route => route.fulfill({ json: lanes(true) }) });
         const menu = picker(page);
         await menu.getByRole("link").first().waitFor();
@@ -119,24 +166,26 @@ for (const [width, input] of [[1280, "mouse"], [390, "keyboard"]]) {
         if (width === 390) assert.ok(boxes.every((box, i) => i === 0 || box.y >= boxes[i - 1].y + boxes[i - 1].height));
         else assert.ok(boxes[0].y === boxes[1].y && boxes[2].y === boxes[3].y && boxes[0].y < boxes[2].y);
         for (const spot of spots) {
-            const vejle = spot.id === 7;
-            const action = vejle ? "Play level 2" : "Replay level 1";
-            const link = menu.getByRole("link", { name: new RegExp(spot.name + ".*" + action) });
-            await checkWater(link.locator("canvas"), spot.water);
-            if (input === "mouse") await link.click();
-            else {
-                await tabTo(page, link);
-                await page.keyboard.press("Enter");
-            }
-            await page.getByText("Meter ready.", { exact: true }).waitFor();
-            assert.equal(page.url(), home + "game?levelId=" + (vejle ? 72 : spot.id));
-            await checkWater(page.locator("#game-canvas"), spot.water);
-            if (vejle) {
-                await page.reload();
+            const card = menu.getByRole("listitem").filter({ hasText: spot.name });
+            await checkWater(card.locator("canvas"), spot.water);
+            for (const [index, id] of spot.ids.entries()) {
+                const action = id === 72 ? "Play" : "Replay";
+                const link = card.getByRole("link", { name: `${spot.name}, ${action} level ${index + 1}`, exact: true });
+                if (input === "mouse") await link.click();
+                else {
+                    await tabTo(page, link);
+                    await page.keyboard.press("Enter");
+                }
+                await page.getByText("Meter ready.", { exact: true }).waitFor();
+                assert.equal(page.url(), home + "game?levelId=" + id);
                 await checkWater(page.locator("#game-canvas"), spot.water);
+                if (id === 72) {
+                    await page.reload();
+                    await checkWater(page.locator("#game-canvas"), spot.water);
+                }
+                await page.getByRole("link", { name: "Back to home" }).click();
+                await menu.getByRole("link").first().waitFor();
             }
-            await page.getByRole("link", { name: "Back to home" }).click();
-            await menu.getByRole("link").first().waitFor();
         }
     });
 }
@@ -159,6 +208,23 @@ test("guests see sign-in and practice; signing in returns to their own spots", a
     assert.equal(lookups, 1);
 });
 
+test("missing progress fields show a retry instead of a zero count", async t => {
+    let missing = "caughtFish";
+    const page = await openHome(t, { handleLanes: route => {
+        const result = lanes(false);
+        if (missing) delete result[0].levels[0][missing];
+        return route.fulfill({ json: result });
+    } });
+    const menu = picker(page);
+    for (const next of ["requiredFish", null]) {
+        await menu.getByText("Unable to load fishing spots.", { exact: true }).waitFor();
+        assert.equal(await menu.getByRole("link").count(), 0);
+        missing = next;
+        await menu.getByRole("button", { name: "Try again" }).click();
+    }
+    await menu.getByRole("link", { name: /Nordborg Sø.*Play level 1/ }).waitFor();
+});
+
 test("retry recovers from transport and payload errors and only links playable levels", async t => {
     let calls = 0;
     const page = await openHome(t, { handleLanes: route => {
@@ -179,10 +245,11 @@ test("retry recovers from transport and payload errors and only links playable l
         assert.equal(await menu.getByRole("link").count(), 0);
         await menu.getByRole("button", { name: "Try again" }).click();
     }
-    const nordborg = menu.getByRole("link", { name: /Nordborg Søpark.*Replay level 1/ });
-    assert.equal(await nordborg.getAttribute("href"), "/game?levelId=1");
+    const nordborg = menu.getByRole("listitem").filter({ hasText: "Nordborg Søpark" });
+    await nordborg.getByRole("link").first().waitFor();
+    assert.deepEqual(await nordborg.getByRole("link").allTextContents(), ["Replay level 1", "Replay level 2"]);
     const closed = menu.getByRole("listitem").filter({ hasText: "Ringkøbing Havn" });
-    await closed.getByText("Locked", { exact: true }).waitFor();
+    assert.equal(await closed.getByText("Locked", { exact: true }).count(), 2);
     assert.equal(await closed.getByRole("link").count(), 0);
     const empty = menu.getByRole("listitem").filter({ hasText: "Gudenåen" });
     await empty.getByText("Unavailable", { exact: true }).waitFor();
@@ -202,7 +269,7 @@ test("expired login clears the picker; the next sign-in fetches fresh progress",
     await guestLink(page).waitFor();
     assert.equal(await picker(page).count(), 0);
     await signInFromHome(page);
-    assert.equal(await picker(page).getByText("Locked", { exact: true }).count(), 3);
+    assert.equal(await picker(page).getByText("Locked", { exact: true }).count(), 7);
     assert.equal(calls, 3);
 });
 
@@ -226,7 +293,7 @@ test("a failed account check can retry on home before any player lanes are reque
 test("the game rechecks the selected level even if its card was open on the home page", async t => {
     let calls = 0;
     const page = await openHome(t, { handleLanes: route => route.fulfill({ json: lanes(++calls === 1) }) });
-    await picker(page).getByRole("link", { name: /Open sea off Vejle/ }).click();
+    await picker(page).getByRole("link", { name: /Open sea off Vejle.*Play level 2/ }).click();
     await page.getByText("This level is locked.", { exact: true }).waitFor();
     assert.equal(page.url(), home + "game?levelId=72");
     assert.equal(await page.locator("#game-canvas").count(), 0);
