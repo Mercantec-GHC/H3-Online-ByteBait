@@ -2,18 +2,20 @@
 
 Afsluttende projekt på H3 – et online retro-fiskespil med Arduino-integration.
 
+Efter login viser forsiden banekort for Nordborg Sø, Gudenåen ved Silkeborg, Ringkøbing Havn og åbent hav ved Vejle. Serveren afgør, hvilke baner og niveauer spilleren har låst op, og sender dem til forsiden via `GET /api/lanes`. En ny spiller begynder på Nordborg Sø. Vælg **Back to home** på spilsiden for at skifte fiskeplads. [Vejledning til banevalg](Frontend/README.md#choosing-a-fishing-spot)
+
 ## Struktur
 
 | Mappe | Indhold |
 |-------|---------|
-| `Frontend/` | Blazor WebAssembly-app. Spilskærmen er et `<canvas>` styret af JavaScript (ren canvas eller Phaser) |
+| `Frontend/` | Blazor WebAssembly-app med banevalg og en spilskærm tegnet i JavaScript med Canvas 2D |
 | `Backend/` | ASP.NET Core Web API, som gemmer resultater m.m. i databasen |
 | `Arduino/` | Kode til Arduino-hardwaren |
 
 ## Tech-stack
 
 - **Frontend:** Blazor WebAssembly – siderne kører i browseren. Blazor-siden indlejrer canvasset og taler med spilkoden via **JS interop** (fx når en fisk er fanget, og resultatet skal gemmes)
-- **Spil:** HTML5 `<canvas>` + JavaScript, evt. med [Phaser](https://phaser.io/) til retro-pixelgrafik
+- **Spil:** JavaScript bruger Canvas 2D til at tegne fiskepladsen, kastemåleren og flådet. Banekortet og spilsiden bruger samme tegnefunktion for hver fiskeplads.
 - **Backend:** ASP.NET Core Web API
 - **Database:** [Neon.tech](https://neon.tech/) (serverless PostgreSQL)
 - **Hardware:** Arduino Oplà IoT Kit (MKR WiFi 1010) – forbindes over både USB og WiFi
