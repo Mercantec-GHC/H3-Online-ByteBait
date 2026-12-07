@@ -2,7 +2,7 @@
 const assert = require("node:assert/strict");
 const { after, before, test } = require("node:test");
 const { chromium } = require("playwright-core");
-const { readSignal, openWater, bite } = require("./float-pixels.cjs");
+const { readSignal, openWater, waiting, nibble, bite } = require("./float-pixels.cjs");
 
 const previewUrl = "http://127.0.0.1:5174/ByteBait.Client.Tests/browser/float-preview.html";
 let browser;
@@ -106,6 +106,52 @@ test("both nibbles leave a lower red tip, and rings replace it for the entire bi
     assert.equal(await preview.status(), "Fish escaped");
     assert.equal(await preview.advance(16), 0);
 });
+
+for (const width of [1280, 390]) {
+    test(`Silkeborg shows both nibbles and the bite, and changing scene clears the cast at ${width}px`, async t => {
+        const preview = await openPreview(t);
+        const { page } = preview;
+        await page.setViewportSize({ width, height: width === 390 ? 844 : 720 });
+        const scene = page.getByRole("combobox", { name: "Scene" });
+        assert.ok(await scene.isVisible(), "the preview has a labelled scene picker");
+        assert.equal(await scene.inputValue(), "nordborg");
+
+        const canvas = page.locator("canvas");
+        const idleView = () => canvas.evaluate(element => element.toDataURL());
+        const lake = await idleView();
+        await scene.selectOption("silkeborg");
+        // The near bank has green underwater plants where Nordborg has open lake water.
+        const hasRiverPlants = () => canvas.evaluate(element => {
+            const { data } = element.getContext("2d").getImageData(8, 126, 112, 48);
+            for (let i = 0; i < data.length; i += 4) {
+                if (data[i + 1] > data[i] && data[i + 1] > data[i + 2] + 15) return true;
+            }
+            return false;
+        });
+        assert.ok(await hasRiverPlants(), "river plants before the cast");
+        assert.deepEqual(await readSignal(page), openWater);
+
+        await preview.cast();
+        let previous = 0;
+        for (const [time, signal] of [
+            [0, waiting], [1500, nibble], [2300, waiting], [3200, nibble], [4000, waiting], [4900, bite],
+        ]) {
+            await preview.advance(time - previous);
+            assert.deepEqual(await readSignal(page), signal, `river float at ${time} ms`);
+            assert.ok(await hasRiverPlants(), `river still visible at ${time} ms`);
+            previous = time;
+        }
+
+        await scene.selectOption("nordborg");
+        assert.equal(await preview.advance(2000), 0, "the abandoned cast has no pending frame");
+        assert.equal(await preview.status(), "Ready to cast.");
+        assert.ok(await page.getByRole("button", { name: "Simulate hook" }).isDisabled());
+        assert.equal(await idleView(), lake, "the original lake and open water return");
+        await preview.cast();
+        assert.deepEqual(await readSignal(page), waiting);
+        assert.equal(await hasRiverPlants(), false);
+    });
+}
 
 test("the visible signal agrees with a keyboard hook at the same instant", async t => {
     const preview = await openPreview(t);

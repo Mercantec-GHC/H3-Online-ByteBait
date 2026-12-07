@@ -3,6 +3,7 @@
  * the game's native 320 × 180 pixel grid. The float is a separate layer.
  */
 import { drawFishingRod } from "./fishing-rod.js";
+import { drawStrokes, fillProfile } from "./pixel-landscape.js";
 
 const sky = "#accfd9", haze = "#d2dfcf", cloud = "#e7ead7";
 const hill = "#84a596", meadow = "#a7b482", willow = "#758f71";
@@ -10,26 +11,6 @@ const leaves = "#517563", shade = "#345955", reeds = "#9d9f71";
 const shallows = "#82a99e", water = "#497a80", deep = "#3d6972";
 const reflectedTrees = "#587f78", glint = "#aac2ae";
 const roof = "#ad694f", plaster = "#e4d9b6";
-
-// Join landmarks with a stepped outline and fill to a common shoreline or eave.
-// Putting the baseline above the outline draws the banks' reflections instead.
-function fillProfile(context, color, baseline, points) {
-    context.fillStyle = color;
-    for (let i = 1; i < points.length; i++) {
-        const [left, fromY] = points[i - 1];
-        const [right, toY] = points[i];
-        for (let x = left; x < right; x++) {
-            const y = fromY + Math.round((toY - fromY) * (x - left) / (right - left));
-            context.fillRect(x, Math.min(y, baseline), 1, Math.abs(baseline - y));
-        }
-    }
-}
-
-// Broken horizontal strokes suggest clouds, reed beds and movement on the lake.
-function drawStrokes(context, color, strokes) {
-    context.fillStyle = color;
-    for (const [x, y, width] of strokes) context.fillRect(x, y, width, 1);
-}
 
 function drawFoliage(context, color, clusters) {
     context.fillStyle = color;

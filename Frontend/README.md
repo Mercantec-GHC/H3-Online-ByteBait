@@ -482,9 +482,15 @@ py -m http.server 5174 --bind 127.0.0.1 --directory Frontend
 ```
 
 Open the [local float preview](http://127.0.0.1:5174/ByteBait.Client.Tests/browser/float-preview.html) in Chrome.
-Its pixel-art background looks across Nordborg Sø towards the castle, using the
-[view from Nordborg Søpark](https://www.visitsonderjylland.dk/turist/planlaeg-din-ferie/nordborg-soepark-gdk1148124) as a reference.
-Two hands hold a cork-handled spinning rod to the right of the float throughout the cast.
+Use **Scene** to switch between two fishing spots. The preview opens at Nordborg Sø with a
+[view of the castle from Nordborg Søpark](https://www.visitsonderjylland.dk/turist/planlaeg-din-ferie/nordborg-soepark-gdk1148124).
+Choose **Gudenåen (Silkeborg)** to look along the river upstream of Resenbro. Its reed banks
+and long submerged leaves are based on [Silkeborg Municipality’s field photos, pages 12–13](https://www.gudenaakomiteen.dk/media/18546/orbicon-notat6_juli-10.pdf#page=12).
+Changing scenes ends the current cast and shows open water, ready for another cast.
+Both scenes use the same cork-handled rod, hands and float signals.
+
+![Red and white float between the reed banks of the Gudenå upstream of Resenbro](../docs/screenshots/silkeborg-float.png)
+
 This test page runs the game's hook rules and canvas renderer with simulated input. It runs independently
 of the Blazor host, API and USB controller. Stop the local server with Ctrl+C.
 
