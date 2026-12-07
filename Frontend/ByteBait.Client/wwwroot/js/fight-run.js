@@ -1,4 +1,4 @@
-/** Keeps the level-one fight, canvas cues and player instructions on one visible-time clock. */
+/** Keeps the fight, canvas cues and player instructions on one visible-time clock. */
 import { createFightAttempt } from "./fight-attempt.js";
 import { drawFightSignal, fightAnimationStep, fightInstruction } from "./fight-scene.js";
 
@@ -105,7 +105,7 @@ export function createFightRun(canvas, hookedAtMs, deadlineMs, holding, onChange
     }
 
     document.addEventListener("visibilitychange", syncVisibility);
-    canvas.setAttribute("aria-label", "Fishing line on Nordborg Lake");
+    canvas.setAttribute("aria-label", "Fishing line on the water");
     present(fight.distance);
     frameId = requestAnimationFrame(frame);
     return {

@@ -201,7 +201,7 @@ the first latency reply. Timing compensation applies only to scored throws.
 | `HOLD:1` / `HOLD:0` | `type: "hold"` with `holding: true` or `false` |
 | `YANK` | `type: "yank"` |
 
-A level-one cast remembers its latest hold while saving and waiting for a bite. A
+A level cast remembers its latest hold while saving and waiting for a bite. A
 side pull or yank can change distance only after that cast has hooked its fish.
 
 ### USB latency
@@ -291,7 +291,7 @@ times on the visible fishing clock. Each new phase starts at its listed time.
 | 2,300 ms | Resting on the surface | Keep waiting |
 | 3,200 ms | Second nibble | Fish scared away |
 | 4,000 ms | Resting on the surface | Keep waiting |
-| 4,900 ms | Underwater, two rings visible | Start the fight on level 1; otherwise show **Fish hooked** |
+| 4,900 ms | Underwater, two rings visible | Start the fight on the selected level. In Practice, show **Fish hooked**. |
 | 6,400 ms | Bite ends | Fish escaped if still unresolved |
 
 Open `/game` for **Practice mode**. It omits `levelId` from the POST and allows the full
@@ -304,7 +304,7 @@ For a level cast the client checks the 201 body for the requested level, a posit
 `id` and the server's `fish`. A hook during the bite passes `{ castId, levelId, fish, fightStrength }`
 to `FishingSession.OnGameState`. The client reads `gear.fightStrength` from that cast.
 The server has already combined weather and line strength. Older receipts with missing or
-null `gear` use a neutral factor of 1.0. On level 1, distance updates and the local outcome refer
+null `gear` use a neutral factor of 1.0. Distance updates and the local outcome refer
 to that same cast. The fish carries `speciesId`, `name`, `rarity`,
 `weightKg` and `lengthCm`. Its details stay hidden for the fight. With a missing fish,
 a mismatched level, an unreadable receipt or gear without a finite positive strength, the page shows **Cast saved, but no fish
@@ -315,8 +315,8 @@ The server uses the cast's depth when selecting a species and falls back to the 
 other species if necessary. A lane with no species returns a null fish.
 
 After either loss the meter starts from red with an empty previous-cast history. The
-result stays visible until the next scored cast. After a successful hook, practice and
-levels other than 1 show **Fish hooked** until **Cast again**. The LEDs stay off throughout
+result stays visible until the next scored cast. In Practice, a successful hook shows
+**Fish hooked** until **Cast again**. The LEDs stay off throughout
 saving, nibbles and the bite.
 
 Switching tabs pauses the float. On return, the remaining cadence must fit within the
@@ -325,10 +325,11 @@ throw. Otherwise the game shows **Controller motion window expired. Cast again.*
 and restarts the meter. If the port disconnects or its 15-second heartbeat expires,
 the game discards the active cast. Choose **Connect USB** to reconnect.
 
-### Fighting a fish on level 1
+### Fighting a fish
 
-On `/game?levelId=1`, a successful hook shows **Fight in progress.** and **Distance: 50**
-beside Nordborg Sø. The fish starts swimming left, so a right pull changes the displayed
+On any unlocked level, hooking the fish during the bite shows
+**Fight in progress.** and **Distance: 50** on the selected level's scene.
+The fish starts swimming left, so a right pull changes the displayed
 distance to 40. The meter stays stopped during the fight. While the fish swims,
 a pull against its direction reels it in by 10. A pull with the fish adds
 `10 × fightStrength` to the distance. Each fight uses the strength from its own cast receipt.
@@ -342,7 +343,7 @@ Above the canvas, the current instruction, distance and **Last pull** let the pl
 compare their movement with the rod's reading (left pull, right pull, hook or yank).
 After a result or controller timeout the last detected pull stays visible for review.
 
-| Fish movement | Signal on the lake | Instruction |
+| Fish movement | Signal on the water | Instruction |
 | --- | --- | --- |
 | Swimming left | A taut line reaches left from the rod tip | **Pull right.** |
 | Preparing to turn right | The line shifts right towards two small crests | **Get ready to pull left.** |
@@ -361,13 +362,13 @@ yank window. The first yank in that window reels the fish in by 10, even if the 
 and yank arrive in the same USB read. Missing either deadline lets the fish gain the same
 distance as a wrong pull. `fight-run.js` feeds frames and gestures to `fight-attempt.js`
 using visible milliseconds since the hook. At 0 the page shows
-**Fish caught**, and at 100 it shows **Fish lost**. Choose **Cast again** immediately
-to restart the meter while the result is being saved. Switching tabs pauses fight
+**Fish caught**, and at 100 it shows **Fish lost**. Choose **Cast again** to restart
+the meter on the same level. Switching tabs pauses fight
 time within the rod's original 60-second window. If that window closes before the fight
-is decided, the rod sends no more gestures, so the fish is lost: the page shows **Fish lost**,
-saves the loss and the rod plays its loss sound.
+is decided, the page shows **Fish lost** and the rod plays its loss sound.
 
-`FishingSession` submits each finished level-one fight once. `CatchClient` saves
+On Nordborg's first level, `FishingSession` submits each finished fight once. The
+other seven levels currently show local results. `CatchClient` saves
 completed fights in play order. It fetches a fresh antiforgery token and posts
 only `castId` and `result` to `/api/catches` using the signed-in player's cookie.
 A matching `201 Created` displays the server's **Level progress** (caught fish /
@@ -498,7 +499,7 @@ The [issue #7 frontend README](https://github.com/Mercantec-GHC/H3-Online-ByteBa
    firmware, pull during a dip, during the rings, and let one bite pass in separate casts.
    For the level check, use `/game?levelId=<id>` on the API host with fish available on that
    level's lane. Check the three outcomes above and look for red when the next sweep begins.
-8. For physical fight feedback, use level 1. During a flee, hold the rod still until
+8. For physical fight feedback, choose an unlocked level. During a flee, hold the rod still until
    **Yank now!** and blue appear, then yank. Land the fish and check that all five LEDs
    stay green until **Cast again** restarts the meter on red. Lose a second fight and
    listen for one loss sound with the LEDs off.
@@ -582,11 +583,12 @@ During a cast the tests also read the float, rings and scenery from the canvas, 
 while the HTTP response is pending and when the meter returns after a loss or **Cast again**.
 Cast tests drive the real game with simulated serial messages and controlled HTTP
 responses. Four consecutive level-one casts cover a scared fish, a missed bite,
-a landed fish and a fight lost on timeout. The tests verify the order of hook and
+a landed fish and a fish lost after a missed hold. The tests verify the order of hook and
 tilt in one USB read, hold carried from before the bite, local outcomes and cast
-identities. Two casts in one USB session check that the same left pull shows 62 for the
-first fish and 58 for the next. A separate case checks a fractional distance of 62.5.
-Practice and level 2 still finish at **Fish hooked**. A separate test splits a `HOOK` line
+identities. On Nordborg's first level and Gudenåen's second, two casts in one USB session
+check that the same left pull shows 62 for the first fish and 58 for the next. A separate
+case checks a fractional distance of 62.5. Practice finishes at **Fish hooked**.
+Both levels of each spot start a fight after a successful hook. A separate test splits a `HOOK` line
 across a simulated unplug during the bite and a manual reconnection. The suite also
 covers stalled writes, tab switches, timeouts and late receipts across navigation.
 The level-one tests unplug during a hold and after a fight, switch levels during

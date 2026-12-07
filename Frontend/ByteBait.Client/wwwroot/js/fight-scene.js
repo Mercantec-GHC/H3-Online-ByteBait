@@ -1,4 +1,4 @@
-/** Draws the level-one line and water signals over Nordborg's 320 × 180 backdrop. */
+/** Draws the fishing line and water signals over the selected spot's 320 × 180 backdrop. */
 const rodTip = { x: 202, y: 71 };
 const shadow = "#254354";
 const line = "#fff1cb";

@@ -1,11 +1,11 @@
 /**
- * Coordinates the casting meter, server receipt, float and level-one fight for one cast.
+ * Coordinates the casting meter, server receipt, float and fight for one cast.
  * The USB reader claims a scored throw synchronously before it notifies Blazor.
  */
 import * as meter from "./timing-meter.js";
 import { createFloatRun } from "./float-run.js";
 import { createFightRun } from "./fight-run.js";
-import { drawNordborgScene } from "./nordborg-scene.js";
+import { drawWater } from "./float-scene.js";
 import { fishingScenes } from "./fishing-scenes.js";
 
 // The Oplà accepts hook and fight gestures for 60 seconds after a throw.
@@ -26,7 +26,7 @@ function createBackdrop(canvas, scene) {
 
 export function createFishingGame(canvas, receiver, scene = "plain") {
     const backdrop = createBackdrop(canvas, scene);
-    const drawBackground = backdrop ? context => context.drawImage(backdrop, 0, 0) : undefined;
+    const drawBackground = backdrop ? context => context.drawImage(backdrop, 0, 0) : drawWater;
     meter.initialize(canvas, backdrop);
     let phase = "ready";
     let outcome = null;
@@ -62,11 +62,12 @@ export function createFishingGame(canvas, receiver, scene = "plain") {
 
     function resolve(result, receivedAtMs) {
         if (result !== "hooked") return rearm(result);
-        if (attempt.cast?.levelId !== 1) return report("hooked", result, attempt.cast);
+        // Practice has a float but no level fish. Every level cast here has a validated server receipt.
+        if (attempt.cast === null) return report("hooked", result);
 
         // The float has stopped its loop. Its validated receipt stays on this attempt.
         attempt.run = createFightRun(canvas, receivedAtMs, attempt.deadlineMs, attempt.holding,
-            reportFight, drawBackground ?? drawNordborgScene,
+            reportFight, drawBackground,
             untilMs => rod?.onColor(untilMs === null ? "off" : "blue", untilMs), attempt.cast.fightStrength);
     }
 

@@ -5,7 +5,7 @@
 const floatX = 160;
 const waterlineY = 108;
 
-function drawWater(context) {
+export function drawWater(context) {
     context.fillStyle = "#9ec7bf";
     context.fillRect(0, 0, 320, 46);
     context.fillStyle = "#c7d8bd";
