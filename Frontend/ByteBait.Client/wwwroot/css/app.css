@@ -3,29 +3,6 @@ body {
     margin: 0;
 }
 
-.home-page {
-    padding: 1.5rem;
-}
-
-/* The two ways to play on the start page */
-.home-choices div {
-    margin-bottom: 1rem;
-}
-
-.home-choices a {
-    font-size: 1.25rem;
-    font-weight: bold;
-}
-
-.home-choices p {
-    margin: 0.2rem 0 0;
-}
-
-.home-page a:focus-visible {
-    outline: 3px solid #006b3c;
-    outline-offset: 4px;
-}
-
 .valid.modified:not([type=checkbox]) {
     outline: 1px solid #26b050;
 }
