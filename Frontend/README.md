@@ -22,7 +22,8 @@ Open <http://localhost:5173>. The development server does not open a browser aut
 Local development uses HTTP on localhost, so no development certificate is needed.
 Stop the server with `Ctrl+C`.
 
-The home page offers **Play level 1** for Nordborg and **Practice** for `/game`.
+The home page offers **Sign in to choose a fishing spot** and **Practice**. Signing in
+from the spot link returns the player to the home page. Practice opens `/game` on Nordborg Sø.
 
 `/game` needs a signed-in player (#77), and the standalone client has no API to sign in
 against, so it shows **Couldn't check your login**. To play, run the API with a local PostgreSQL
@@ -30,6 +31,21 @@ database and the `https` profile, open <https://localhost:7172>, choose **Create
 and then **Practice**. The [browser tests](#cast-saving-tests-in-chrome) can use the
 standalone client with controlled account, lane and cast responses. See the
 [backend setup](../Backend/README.md).
+
+## Choosing a fishing spot
+
+After sign-in, the home page reads `GET /api/lanes` and shows one card per spot.
+New players can open Nordborg Sø and see the other three marked **Locked**. Click
+an available card or press Tab and Enter. **Play level 2**, for example, opens the
+first unfinished, unlocked level using its ID from the server. **Replay level 1**
+opens the first unlocked level of a completed spot. An open spot with no playable
+level shows **Unavailable**. The game checks access again when the level opens.
+
+Returning to the home page loads current progress. If the lookup fails, choose
+**Try again**. If the login expires, sign in again to see the account’s spots.
+The [lane API contract](../docs/api-contract.md) describes the unlock and completion fields.
+
+![A new player's fishing spots with Nordborg Sø available and the other three locked](../docs/screenshots/fishing-spots.png)
 
 ## Accounts
 
@@ -541,7 +557,12 @@ suite with Chrome installed. Its Playwright dependency is local to the browser t
 ```powershell
 npm install --prefix Frontend/ByteBait.Client.Tests/browser --no-save --package-lock=false playwright-core@1.63.0
 node --test Frontend/ByteBait.Client.Tests/browser/cast-saving.test.cjs
+node --test Frontend/ByteBait.Client.Tests/browser/fishing-spots.test.cjs
 ```
+
+The home page tests use controlled progress for a new and an experienced player.
+They open the cards with a mouse and keyboard, compare the thumbnails to the game
+scenes and cover retry, sign-in, sign-out and late responses during navigation.
 
 The scene tests open both levels on each of the Silkeborg, Ringkøbing and Vejle lanes and repeat casts with different
 level IDs supplied by the mocked API. They check the scenery behind the meter and float, access to

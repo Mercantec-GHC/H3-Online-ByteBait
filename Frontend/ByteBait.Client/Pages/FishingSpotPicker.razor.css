@@ -1,0 +1,89 @@
+/* Keep the thumbnail and its action together as one keyboard target, even on a narrow screen. */
+.spot-picker {
+    margin-block-start: 1.5rem;
+}
+
+.spot-picker h2 {
+    margin: 0 0 0.85rem;
+    font-size: clamp(1.25rem, 3vw, 1.55rem);
+    line-height: 1.25;
+}
+
+.spot-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.spot-card {
+    display: grid;
+    grid-template-columns: clamp(5rem, 11vw, 7rem) minmax(0, 1fr);
+    align-items: center;
+    gap: 0.85rem;
+    box-sizing: border-box;
+    height: 100%;
+    padding: 0.6rem;
+    border: 2px solid #526969;
+    background: #13262e;
+    color: #c1cdca;
+    text-decoration: none;
+    box-shadow: 3px 3px 0 #050b11;
+}
+
+.spot-card canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    image-rendering: pixelated;
+}
+
+.spot-card:not([href]) canvas {
+    filter: saturate(0.65);
+}
+
+.spot-info {
+    display: grid;
+    gap: 0.2rem;
+    overflow-wrap: anywhere;
+}
+
+.spot-name {
+    font-weight: bold;
+    line-height: 1.25;
+}
+
+.spot-action {
+    font-size: 0.875rem;
+}
+
+.spot-card[href] {
+    border-color: #8ec99b;
+    color: #f3edd0;
+    background: #112b37;
+}
+
+.spot-card[href] .spot-action {
+    color: #ffd23f;
+}
+
+.spot-card[href]:hover {
+    background: #1c3c44;
+}
+
+.spot-card:focus-visible {
+    outline: 3px solid #ffd23f;
+    outline-offset: 3px;
+}
+
+@media (max-width: 40rem) {
+    .spot-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .spot-card {
+        grid-template-columns: 6rem minmax(0, 1fr);
+    }
+}

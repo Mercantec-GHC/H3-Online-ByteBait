@@ -1,0 +1,92 @@
+@* Only mounted for the signed-in player. Each visit fetches fresh progress and owns its request. *@
+@using ByteBait.Client.Lanes
+@implements IDisposable
+@inject LaneClient LaneApi
+@inject IJSRuntime JS
+@inject ILogger<FishingSpotPicker> Logger
+
+<section class="spot-picker" aria-labelledby="fishing-spots-title">
+    <h2 id="fishing-spots-title">Choose a fishing spot</h2>
+    @if (loadFailed)
+    {
+        <p role="alert">Unable to load fishing spots.</p>
+        <button type="button" class="home-retry" @onclick="RetryAsync">Try again</button>
+    }
+    else if (lanes is null)
+    {
+        <p role="status">Loading fishing spots…</p>
+    }
+    else if (lanes.Count == 0)
+    {
+        <p role="status">No fishing spots available.</p>
+    }
+    else
+    {
+        <ul class="spot-grid" @ref="grid">
+            @foreach (var lane in lanes)
+            {
+                var level = lane.EntryLevel();
+                var action = level is null ? (lane.Unlocked ? "Unavailable" : "Locked")
+                    : $"{(level.Completed ? "Replay" : "Play")} level {level.Number}";
+                <li>
+                    @* Omitting href turns a locked card into a read-only placeholder outside the tab order. *@
+                    <a class="spot-card" href="@(level is null ? null : $"/game?levelId={level.Id}")">
+                        <canvas width="320" height="180" data-scene="@lane.SceneKey" aria-hidden="true"></canvas>
+                        <span class="spot-info">
+                            <span class="spot-name">@lane.Name</span>
+                            <span class="spot-action">@action</span>
+                        </span>
+                    </a>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    private readonly CancellationTokenSource lifetime = new();
+    private List<PlayerLane>? lanes;
+    private bool loadFailed;
+    private bool paintPending;
+    private ElementReference grid;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+    private Task RetryAsync() => loadFailed ? LoadAsync() : Task.CompletedTask;
+
+    private async Task LoadAsync()
+    {
+        loadFailed = false;
+        try
+        {
+            var result = await LaneApi.GetAsync(lifetime.Token);
+            if (lifetime.IsCancellationRequested) return;
+            lanes = result;
+            paintPending = lanes.Count > 0;
+        }
+        catch (Exception ex) when (ApiError.IsConnectionError(ex))
+        {
+            if (!lifetime.IsCancellationRequested) loadFailed = true;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!paintPending) return;
+        paintPending = false;
+        try
+        {
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/fishing-scenes.js");
+            if (!lifetime.IsCancellationRequested) await module.InvokeVoidAsync("drawSpotPreviews", grid);
+        }
+        catch (JSException ex)
+        {
+            Logger.LogWarning(ex, "Unable to draw the fishing spot previews.");
+        }
+    }
+
+    public void Dispose()
+    {
+        lifetime.Cancel();
+        lifetime.Dispose();
+    }
+}
