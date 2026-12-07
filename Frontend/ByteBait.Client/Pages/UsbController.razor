@@ -9,10 +9,11 @@
 @inject ILogger<UsbController> Logger
 
 <section aria-labelledby="usb-title">
-    <h2 id="usb-title">USB controller</h2>
+    <h2 id="usb-title">Oplà controller</h2>
     <div class="meter-controls">
-        <button type="button" @onclick="ConnectAsync" disabled="@(!CanConnect)">Connect USB</button>
-        <button type="button" @onclick="DisconnectAsync" disabled="@(state != "connected")">Disconnect USB</button>
+        <button type="button" @onclick="ConnectAsync" disabled="@(!CanConnect || !usbSupported)">Connect USB</button>
+        <button type="button" @onclick="ConnectWifiAsync" disabled="@(!CanConnect)">Connect WiFi</button>
+        <button type="button" @onclick="DisconnectAsync" disabled="@(state != "connected")">Disconnect</button>
     </div>
     <p role="status">@StatusMessage</p>
     @if (state == "connected")
@@ -24,7 +25,7 @@
         }
         else
         {
-            <p>Measuring USB latency…</p>
+            <p>Measuring controller latency…</p>
         }
 
         @* A new component per connection: the Oplà forgets the calibration when it restarts (S3.17) *@
@@ -59,6 +60,8 @@
     private DotNetObjectReference<UsbController>? receiver;
     private Task initialization = Task.CompletedTask;
     private bool disposed;
+    private bool usbSupported;
+    private string transport = "USB";
     private string state = "loading";
     private UsbThrowResult? lastThrow;
     private string? saveMessage;
@@ -71,7 +74,7 @@
     {
         if (result.Zone is { } zone) return $"Last cast zone: {CultureInfo.InvariantCulture.TextInfo.ToTitleCase(zone)}";
         return result.Reason == "missingLatency"
-            ? "Cast not scored. Waiting for USB latency."
+            ? "Cast not scored. Waiting for controller latency."
             : "Cast not scored. No meter history for this throw.";
     }
     private bool CanConnect => state is "disconnected" or "cancelled" or "openFailed" or "selectionFailed"
@@ -80,16 +83,16 @@
     {
         "loading" => "Loading USB controls…",
         "unsupported" => "Web Serial is unavailable. Open the game in Chrome or Edge on localhost or HTTPS.",
-        "connecting" => "Connecting to USB…",
-        "connected" => "USB connected.",
+        "connecting" => $"Connecting to {transport}…",
+        "connected" => $"{transport} connected.",
         "disconnecting" => "Disconnecting USB…",
-        "disconnected" => "USB disconnected.",
+        "disconnected" => $"{transport} disconnected.",
         "cancelled" => "No USB port selected.",
         "selectionFailed" => "Unable to select a USB port. Check your browser’s device permissions.",
-        "openFailed" => "Unable to open the USB port. Close Serial Monitor or another app using the port and try again.",
-        "readFailed" => "USB disconnected. Check the cable and connect again.",
-        "writeFailed" => "Unable to write to the USB port. Check the cable and connect again.",
-        "timedOut" => "USB connection lost. No reply for 15 seconds.",
+        "openFailed" => transport == "WiFi" ? "Unable to connect over WiFi. Check the Oplà token, network and login, then try again." : "Unable to open the USB port. Close Serial Monitor and try again.",
+        "readFailed" => $"{transport} disconnected. Check the connection and try again.",
+        "writeFailed" => $"Unable to send over {transport}. Connect again.",
+        "timedOut" => $"{transport} connection lost. No reply for 15 seconds.",
         _ => "Unable to load the USB controls."
     };
 
@@ -109,7 +112,8 @@
             receiver = DotNetObjectReference.Create(this);
             controller = await module.InvokeAsync<IJSObjectReference>("createUsbController", receiver);
             if (disposed) return;
-            state = await controller.InvokeAsync<bool>("isSupported") ? "disconnected" : "unsupported";
+            usbSupported = await controller.InvokeAsync<bool>("isSupported");
+            state = "disconnected";
         }
         catch (JSException exception)
         {
@@ -121,7 +125,14 @@
         if (!disposed) StateHasChanged();
     }
 
-    private Task ConnectAsync() => CanConnect ? RunCommandAsync("connect", "connecting", GameController) : Task.CompletedTask;
+    private Task ConnectAsync() => ConnectTransportAsync("USB");
+    private Task ConnectWifiAsync() => ConnectTransportAsync("WiFi");
+    private Task ConnectTransportAsync(string mode)
+    {
+        if (!CanConnect) return Task.CompletedTask;
+        transport = mode;
+        return RunCommandAsync("connect", "connecting", GameController, mode.ToLowerInvariant());
+    }
     private Task DisconnectAsync() => state == "connected" ? RunCommandAsync("disconnect", "disconnecting") : Task.CompletedTask;
 
     private async Task RunCommandAsync(string command, string pendingState, params object?[] args)

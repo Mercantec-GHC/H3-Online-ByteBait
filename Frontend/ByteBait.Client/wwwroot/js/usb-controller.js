@@ -1,3 +1,4 @@
+import { createWifiSerial } from "./wifi-transport.js";
 /**
  * Exchanges Oplà v1 lines with the game page and sends meter and fight feedback to the rod.
  * A newline completes a message; read boundaries have no meaning in the protocol.
@@ -15,7 +16,7 @@ let nextPingNumber = 1;
 function parseLine(line) {
     const [command, value, thirdField] = line.split(":");
     if (command === "ERR" || !line) return null;
-    if (line === "HELLO:USB:1") return { type: "hello" };
+    if ((line === "HELLO:USB:1" || line === "HELLO:WIFI:1")) return { type: "hello" };
     if (command === "HELLO") return { type: "error", code: "ARGS" };
     if (command === "HOOK") {
         return value === undefined ? { type: "hook" } : { type: "error", code: "ARGS" };
@@ -294,7 +295,7 @@ export function createUsbController(receiver, serial = navigator.serial) {
         try {
             // Call requestPort in the original button gesture, before any other await.
             try {
-                session.port = await serial.requestPort();
+                session.port = await session.transport.requestPort();
             } catch (error) {
                 endState = error.name === "NotFoundError" ? "cancelled" : "selectionFailed";
                 return;
@@ -330,10 +331,11 @@ export function createUsbController(receiver, serial = navigator.serial) {
         }
     }
 
-    function connect(game) {
-        if (disposed || active || !serial) return;
+    function connect(game, mode = "usb") {
+        const transport = mode === "wifi" ? createWifiSerial() : serial;
+        if (disposed || active || !transport) return;
         const session = {
-            game, oneWayMs: null,
+            game, transport, oneWayMs: null,
             pendingLed: null, lastColor: null, awaitingRecast: false, unsubscribeFeedback: null,
             port: null, opened: false, reader: null, writer: null, endState: null,
             writes: Promise.resolve(), pendingPings: new Map(), timer: null, waiter: null,
@@ -386,7 +388,7 @@ export function createUsbController(receiver, serial = navigator.serial) {
         const reply = waitFor(session, [rest ? "calRest" : "calMove", "calFail"], calibrationReplyMs);
         void writeLine(session, rest ? "CAL:REST" : "CAL:MOVE");
         const event = await reply;
-        if (!event) return { ok: false, values: [], reason: "timeout" };
+        if (!event) return { ok: false, values: [], reason: session.endState ? "notConnected" : "timeout" };
         if (event.type === "calFail") return { ok: false, values: [], reason: "failed" };
         return { ok: true, values: event.values, reason: null };
     }

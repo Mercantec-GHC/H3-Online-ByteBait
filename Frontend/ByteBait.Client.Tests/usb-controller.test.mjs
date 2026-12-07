@@ -25,7 +25,7 @@ test("invalid messages produce protocol errors without generating a throw or ech
     for (const [line, code] of [
         ["THROW:-1", "RANGE"], ["THROW:101", "RANGE"], ["THROW:72x", "ARGS"],
         ["THROW:2:3", "ARGS"], ["THROW:1.2", "ARGS"], ["PONG:", "ARGS"],
-        ["HELLO:WIFI:1", "ARGS"], ["HOOK:", "ARGS"], ["HOOK:72", "ARGS"],
+        ["HELLO:WIFI:2", "ARGS"], ["HOOK:", "ARGS"], ["HOOK:72", "ARGS"],
         ["hook", "UNKNOWN"], ["UNRECOGNIZED", "UNKNOWN"],
     ]) {
         assert.deepEqual(read(bytes(line + "\n")), [{ type: "error", code }]);
