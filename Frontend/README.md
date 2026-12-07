@@ -103,10 +103,11 @@ After sign-in, practice (`/game`) opens on Nordborg Sø without requesting the p
 A direct level link looks up its `levelId` in `GET /api/lanes`. The parent lane's number selects
 the view. With the seed data, levels 1 and 2 overlook Nordborg Sø and levels 3 and 4 overlook
 the Gudenå upstream of Resenbro. Levels 5 and 6 look across Ringkøbing Havn towards
-the fishing sheds at Fiskerstræde. Vejle currently uses the plain background.
+the fishing sheds at Fiskerstræde. Levels 7 and 8 face open water at the mouth of Vejle Fjord,
+with Trelde Næs at the right-hand edge of the horizon.
 The game draws each illustrated scene once per visit and reuses it behind the needle and float.
 
-Open `/game?levelId=3` or `/game?levelId=4` with a player who has unlocked that level.
+For example, open `/game?levelId=3`, `/game?levelId=5` or `/game?levelId=7` with a player who has unlocked that level.
 While the lookup is pending, the page shows **Loading level…**. A locked lane or level shows
 **This level is locked.** An unknown ID shows **Level not found.** Both provide **Back to home**.
 If the lookup fails, choose **Try again**. An expired login returns you to the same level link
@@ -496,12 +497,16 @@ Choose **Gudenåen (Silkeborg)** to look along the river upstream of Resenbro. I
 and long submerged leaves are based on [Silkeborg Municipality’s field photos, pages 12–13](https://www.gudenaakomiteen.dk/media/18546/orbicon-notat6_juli-10.pdf#page=12).
 Choose **Ringkøbing Havn** for the red timber sheds and a moored dinghy by the jetty.
 The sheds are based on the [fishing huts at Fiskerstræde](https://www.visitringkoebing.dk/turist-info/historiske-bygninger/indianerlandsbyen).
+Choose **Open sea off Vejle** to see a long sea horizon, distant wave crests and the wooded tip of
+[Trelde Næs](https://www.visitdenmark.dk/danmark/explore/trelde-naes-gdk608923).
 Changing scenes ends the current cast and shows open water, ready for another cast.
 The scenes share the same cork-handled rod, hands and float signals.
 
 ![Red and white float between the reed banks of the Gudenå upstream of Resenbro](../docs/screenshots/silkeborg-float.png)
 
 ![Float off the jetty facing the fishing sheds at Ringkøbing Havn](../docs/screenshots/ringkobing-float.png)
+
+![Float on the open sea off Vejle with the wooded cliffs of Trelde Næs on the right](../docs/screenshots/vejle-float.png)
 
 This test page runs the game's hook rules and canvas renderer with simulated input. It runs independently
 of the Blazor host, API and USB controller. Stop the local server with Ctrl+C.
@@ -538,7 +543,7 @@ npm install --prefix Frontend/ByteBait.Client.Tests/browser --no-save --package-
 node --test Frontend/ByteBait.Client.Tests/browser/cast-saving.test.cjs
 ```
 
-The scene tests open the Silkeborg and Ringkøbing level links and repeat casts with different
+The scene tests open both levels on each of the Silkeborg, Ringkøbing and Vejle lanes and repeat casts with different
 level IDs supplied by the mocked API. They check the scenery behind the meter and float, access to
 locked and unknown levels, retry after a failed lookup, return from login and navigation
 during a pending lookup. They also check practice, both Nordborg levels and a switch

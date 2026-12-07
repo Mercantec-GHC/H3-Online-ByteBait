@@ -10,6 +10,12 @@ const harbour = [
     ["timber quay", 0, 84, 36, 34, 0x695a4c],
     ...hands,
 ];
+const sea = [
+    ["open horizon to the left", 5, 57, 55, 6, 0x829eaa],
+    ["open horizon in the middle", 170, 57, 35, 6, 0x829eaa],
+    ["wooded headland on the right", 265, 41, 55, 18, 0x536f68],
+    ...hands,
+];
 
 async function assertSceneDetails(page, regions) {
     const missing = await page.locator("canvas").evaluate((canvas, regions) => {
@@ -25,4 +31,4 @@ async function assertSceneDetails(page, regions) {
     assert.deepEqual(missing, [], "missing details on the canvas: " + missing.join(", "));
 }
 
-module.exports = { assertSceneDetails, harbour };
+module.exports = { assertSceneDetails, harbour, sea };

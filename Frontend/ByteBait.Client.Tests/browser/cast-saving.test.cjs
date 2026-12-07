@@ -4,7 +4,7 @@ const { randomUUID } = require("node:crypto");
 const { test } = require("node:test");
 const { chromium } = require("playwright-core");
 const { readSignal, openWater, waiting, nibble, bite } = require("./float-pixels.cjs");
-const { assertSceneDetails, harbour } = require("./scene-pixels.cjs");
+const { assertSceneDetails, harbour, sea } = require("./scene-pixels.cjs");
 
 const realDatabase = process.env.BYTEBAIT_TEST_CAST_DATABASE === "1";
 const port = Number(process.env.BYTEBAIT_TEST_PORT ?? (realDatabase ? 7172 : 5173));
@@ -16,8 +16,8 @@ const meUrl = new URL("/api/account/me", gameUrl).href;
 const lanesUrl = new URL("/api/lanes", gameUrl).href;
 
 // An already progressed player can reach each scene. The real API tests use the player's actual unlocks.
-function playableLanes({ river = 3, port = 5 } = {}) {
-    return [[1, 2], [river, 4], [port, 6], [7, 8]].map((ids, i) => ({
+function playableLanes({ riverLevel = 3, harbourLevel = 5, seaLevel = 7 } = {}) {
+    return [[1, 2], [riverLevel, 4], [harbourLevel, 6], [seaLevel, 8]].map((ids, i) => ({
         number: i + 1, unlocked: true, levels: ids.map(id => ({ id, unlocked: true })),
     }));
 }
@@ -962,7 +962,7 @@ const nordborgWater = { ...nordborgMeter, meter: false };
 const silkeborgMeter = { water: 0x365c65, grip: 0xdd9e77, meter: true };
 const silkeborgWater = { ...silkeborgMeter, meter: false };
 const ringkobingMeter = { water: 0x426c70, grip: 0xdd9e77, meter: true };
-const plainMeter = { water: 0x112b37, grip: 0x112b37, meter: true };
+const vejleMeter = { water: 0x315c75, grip: 0xdd9e77, meter: true };
 
 async function assertFloatView(page, scene, signal) {
     assert.deepEqual(await readSceneLayers(page), scene);
@@ -971,9 +971,11 @@ async function assertFloatView(page, scene, signal) {
 
 for (const [spot, levelId, width, meter, landmarks, ids] of [
     ["Silkeborg", 3, 1280, silkeborgMeter], ["Silkeborg", 4, 390, silkeborgMeter],
-    ["Silkeborg", 42, 1280, silkeborgMeter, null, { river: 42 }],
+    ["Silkeborg", 42, 1280, silkeborgMeter, null, { riverLevel: 42 }],
     ["Ringkøbing", 5, 1280, ringkobingMeter, harbour], ["Ringkøbing", 6, 390, ringkobingMeter, harbour],
-    ["Ringkøbing", 52, 1280, ringkobingMeter, harbour, { port: 52 }],
+    ["Ringkøbing", 52, 1280, ringkobingMeter, harbour, { harbourLevel: 52 }],
+    ["Vejle", 7, 1280, vejleMeter, sea], ["Vejle", 8, 390, vejleMeter, sea],
+    ["Vejle", 72, 1280, vejleMeter, sea, { seaLevel: 72 }],
 ]) {
     test(`${spot} direct link ${levelId} keeps its scenery through a cast and hook at ${width}px`, async t => {
         const game = await openGame(t, "?levelId=" + levelId, true, {
@@ -1040,7 +1042,7 @@ test("practice and both Nordborg levels open with the lake; a level change repla
     await visible("Meter ready.");
     assert.equal(lookups, 0);
     assert.deepEqual(await readSceneLayers(page), nordborgMeter);
-    for (const [level, scene] of [[1, nordborgMeter], [5, ringkobingMeter], [3, silkeborgMeter], [2, nordborgMeter], [8, plainMeter]]) {
+    for (const [level, scene] of [[1, nordborgMeter], [5, ringkobingMeter], [3, silkeborgMeter], [2, nordborgMeter], [8, vejleMeter]]) {
         // Use the client router so a stale canvas cannot be hidden by a full reload.
         await page.evaluate(id => Blazor.navigateTo("/game?levelId=" + id), level);
         await receipt("Level " + level);
