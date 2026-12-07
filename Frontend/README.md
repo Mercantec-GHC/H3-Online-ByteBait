@@ -43,6 +43,13 @@ and **Play level 2**. Click the level you want or use Tab and Enter. Each link o
 the level ID supplied by the server, and the game checks access again on entry.
 A spot with no levels shows **Unavailable**.
 
+On the game page, the spot name, level number and **Level progress** show where
+you are and how many fish you have caught towards the target. When a saved catch
+completes a level, the game checks the latest fishing spots and names the next
+level if it has opened. Choose **Continue to hub**, then **Back to the start page**
+and select the new level on its card. When all eight levels are complete, the
+last catch at Vejle also offers **Choose a fishing spot** for a replay.
+
 After a hook or fight, **Cast again** starts the meter on the same level. To change
 spots, choose **Back to home** next to **Casting meter**. The cards reload your
 current progress. Pick an unlocked level, then start the meter and choose **Connect USB**
@@ -133,6 +140,9 @@ While the lookup is pending, the page shows **Loading level…**. A locked lane 
 **This level is locked.** An unknown ID shows **Level not found.** Both provide **Back to home**.
 If the lookup fails, choose **Try again**. An expired login returns you to the same level link
 after sign-in. The meter and **Connect USB** become available when the open level is ready.
+If the server locks this level after entry, the next cast receives a `409` titled
+`Level is locked`. The game closes the meter and USB session. **Choose a fishing spot**
+returns to the home page and loads the levels you can currently play.
 
 | Before the cast | Waiting for a bite |
 | --- | --- |
@@ -374,7 +384,9 @@ antiforgery token and posts only `castId` and `result` to `/api/catches` using
 the signed-in player's cookie.
 A matching `201 Created` displays the server's **Level progress** (caught fish /
 required fish). A win counts once and a loss keeps the same count. The last confirmed
-count stays visible during the next cast on that level. Leaving the level clears its display.
+count stays visible during the next cast on that level. Entering another level loads its own count.
+While the game checks which level opened, **Cast again** remains available. If this
+check fails, the confirmed count stays visible. **Try again** repeats the lane lookup only.
 Practice, missed bites and fights interrupted before a result send no catch request.
 
 After a fight, **Fish caught** or **Fish lost** shows the local outcome. A conflict
@@ -618,6 +630,9 @@ Each test logs the cast ID, strength, pull count and catch ID. It checks an init
 server count of zero, both HTTP 201 receipts and a displayed count of one after each
 fight. After a reload, the level-two test also checks the home card and the real lane
 response for both Nordborg levels. USB input is simulated.
+A separate test prepares Nordborg's second level one catch short of its target.
+The player lands that fish, follows **Continue to hub**, returns to the spot picker,
+and opens Gudenåen. Chrome checks the river scene and the new level's starting count.
 In `psql`, set `won_cast_id` and `lost_cast_id` to the two printed IDs with `\set`,
 then check for one result per cast and the expected player and level on both rows. Compare
 the catch IDs and results with the two receipts.

@@ -71,18 +71,16 @@
     {
         <p>@(catchSave is null ? "Saving catch result…" : "Catch result saved.")</p>
     }
-    @if (progress is not null)
-    {
-        <p>Level progress: @progress.CaughtFish / @progress.RequiredFish</p>
-    }
 </div>
 @if (game is not null)
 {
-    <UsbController GameController="game" LevelId="LevelId" />
+    <UsbController GameController="game" LevelId="LevelId" LevelLocked="LevelLocked" />
 }
 
 @code {
     [Parameter] public int? LevelId { get; set; }
+    [Parameter] public EventCallback LevelLocked { get; set; }
+    [Parameter] public EventCallback<(CatchProgress Progress, bool Won)> CatchConfirmed { get; set; }
     [Parameter, EditorRequired] public string Scene { get; set; } = null!;
     private HookedCast? hookedCast;
     private ElementReference gameCanvas;
@@ -97,7 +95,6 @@
     private string? lastPull;
     private int? lastSubmittedCastId;
     private CatchSaveResult? catchSave;
-    private CatchProgress? progress;
     private bool disposed;
 
     private bool ShowingSubmittedFight => phase == "finished" && hookedCast is not null && hookedCast.CastId == lastSubmittedCastId;
@@ -184,8 +181,9 @@
         var result = await Catches.SaveAsync(request, levelId);
         if (disposed) return;
         // Progress belongs to the level. Only the latest finished fight owns its save message.
-        if (result.Progress is { } confirmed) progress = confirmed;
         if (lastSubmittedCastId == request.CastId) catchSave = result;
+        if (result.Progress is { } confirmed) await CatchConfirmed.InvokeAsync((confirmed, request.Result == "caught"));
+        if (disposed) return;
         StateHasChanged();
     }
 

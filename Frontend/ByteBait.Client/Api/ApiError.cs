@@ -22,12 +22,12 @@ public sealed record ApiError(string Message, IReadOnlyDictionary<string, string
         FieldErrors.TryGetValue(field, out var messages) ? messages : [];
 
     // Reads the ProblemDetails body. Every error from the API has one.
-    public static async Task<ApiError> FromAsync(HttpResponseMessage response)
+    public static async Task<ApiError> FromAsync(HttpResponseMessage response, CancellationToken cancellation = default)
     {
         Problem? problem = null;
         try
         {
-            problem = await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.Problem);
+            problem = await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.Problem, cancellation);
         }
         catch (JsonException)
         {

@@ -1,16 +1,28 @@
 @* Game keys this component by level ID. Each visit owns its lane request and
    only mounts the canvas and USB receiver after both unlock checks pass. *@
 @implements IDisposable
+@using ByteBait.Client.Casts
 @using ByteBait.Client.Lanes
 @inject LaneClient LaneApi
 
-@if (scene is not null)
+@if (selectedLane is not null && selectedLevel is not null)
 {
-    <FishingSession LevelId="LevelId" Scene="@scene" />
+    <h2>@selectedLane.Name · Level @selectedLevel.Number</h2>
+    <p role="status">Level progress: @(confirmed?.CaughtFish ?? selectedLevel.CaughtFish) / @(confirmed?.RequiredFish ?? selectedLevel.RequiredFish)</p>
+    @if (showCompletion)
+    {
+        <LevelCompletion LevelId="LevelId" PreviouslyOpen="previouslyOpen" />
+    }
+    <FishingSession LevelId="LevelId" Scene="@selectedLane.SceneKey" CatchConfirmed="OnCatchConfirmed"
+                    LevelLocked="OnLevelLocked" />
 }
 else if (message is not null)
 {
     <p role="alert">@message</p>
+    @if (message == LockedMessage)
+    {
+        <a href="/">Choose a fishing spot</a>
+    }
     @if (canRetry)
     {
         <div class="meter-controls">
@@ -26,12 +38,32 @@ else
 @code {
     [Parameter, EditorRequired] public int LevelId { get; set; }
     private readonly CancellationTokenSource lifetime = new();
-    private string? scene;
+    private const string LockedMessage = "This level is locked.";
+    private PlayerLane? selectedLane;
+    private PlayerLaneLevel? selectedLevel;
+    private CatchProgress? confirmed;
+    private HashSet<int> previouslyOpen = [];
+    private bool showCompletion;
     private string? message;
     private bool canRetry;
 
     protected override Task OnInitializedAsync() => LoadAsync();
     private Task RetryAsync() => canRetry ? LoadAsync() : Task.CompletedTask;
+
+    private void OnLevelLocked()
+    {
+        selectedLevel = null;
+        message = LockedMessage;
+    }
+
+    private void OnCatchConfirmed((CatchProgress Progress, bool Won) saved)
+    {
+        if (selectedLevel is null || saved.Progress.LevelId != LevelId) return;
+        var wasComplete = confirmed?.Completed ?? selectedLevel.Completed;
+        confirmed = saved.Progress;
+        if (!confirmed.Completed) showCompletion = false;
+        else if (!wasComplete && saved.Won) showCompletion = true;
+    }
 
     private async Task LoadAsync()
     {
@@ -47,11 +79,14 @@ else
                 if (level is null) continue;
                 if (lane.Unlocked && level.Unlocked)
                 {
-                    scene = lane.SceneKey;
+                    selectedLane = lane;
+                    selectedLevel = level;
+                    previouslyOpen = lanes.Where(l => l.Unlocked).SelectMany(l => l.Levels)
+                        .Where(l => l.Unlocked).Select(l => l.Id).ToHashSet();
                 }
                 else
                 {
-                    message = "This level is locked.";
+                    OnLevelLocked();
                 }
                 return;
             }

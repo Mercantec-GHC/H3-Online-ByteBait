@@ -2,6 +2,7 @@
 const assert = require("node:assert/strict");
 const { before, after, test } = require("node:test");
 const { chromium } = require("playwright-core");
+const { tabTo } = require("./keyboard.cjs");
 
 const home = `http://localhost:${process.env.BYTEBAIT_TEST_PORT ?? 5173}/`;
 const player = { id: "c99bd18c-6e24-441b-a18e-d98fe21f23cb", userName: "angler", roles: [], money: 0 };
@@ -69,17 +70,6 @@ async function signInFromHome(page) {
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await picker(page).getByRole("link").first().waitFor();
     assert.equal(page.url(), home);
-}
-
-async function tabTo(page, link) {
-    for (let i = 0; i < 16; i++) {
-        await page.keyboard.press("Tab");
-        if (await link.evaluate(el => el === document.activeElement)) {
-            assert.ok(await link.evaluate(el => el.matches(":focus-visible") && getComputedStyle(el).outlineStyle !== "none"));
-            return;
-        }
-    }
-    assert.fail("Link was unreachable with Tab");
 }
 
 // Sample the same bit of open water on the preview and behind the real meter.
