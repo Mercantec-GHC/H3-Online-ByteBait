@@ -630,10 +630,18 @@ Each test logs the cast ID, strength, pull count and catch ID. It checks an init
 server count of zero, both HTTP 201 receipts and a displayed count of one after each
 fight. After a reload, the level-two test also checks the home card and the real lane
 response for both Nordborg levels. USB input is simulated.
-A separate test prepares Nordborg's second level one catch short of its target.
-The player lands that fish, follows **Continue to hub**, returns to the spot picker,
-and opens Gudenåen. Chrome checks the river scene and the new level's starting count.
-In `psql`, set `won_cast_id` and `lost_cast_id` to the two printed IDs with `\set`,
+A separate test takes one player through all eight levels. At each level it prepares
+all but the last catch through the real API, then lands the final fish in the game
+with simulated USB. Chrome compares the catch receipt and the updated level list
+with the on-screen count. The player follows **Continue to hub** and the spot picker
+to each new level. After the final Vejle catch, all eight levels offer replay.
+The test reloads the picker and signs out and back in after Nordborg and after Vejle.
+A second player in a separate session still has zero catches and only Nordborg level 1 open.
+To repeat just this run with the real API settings above, use
+`node --test --test-name-pattern "the real API saves all eight" Frontend/ByteBait.Client.Tests/browser/cast-saving.test.cjs`.
+The output includes the two player IDs and the cast, catch, level and counts for each decisive fight.
+
+For a win-and-loss test, set `won_cast_id` and `lost_cast_id` in `psql` to its two printed cast IDs with `\set`,
 then check for one result per cast and the expected player and level on both rows. Compare
 the catch IDs and results with the two receipts.
 
