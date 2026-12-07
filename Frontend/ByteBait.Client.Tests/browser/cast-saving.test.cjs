@@ -530,7 +530,7 @@ test("Nordborg level 1 starts one fight in USB line order and keeps the cast thr
     await game.receipt("Last pull: Hook");
     await visible("Distance: 40");
     assert.deepEqual(await readSceneLayers(page), nordborgWater);
-    await visible("Pull right and lift.");
+    await visible("Pull right.");
     await visible("Throws received: 3");
     assert.deepEqual((await feedback()).slice(fromThrow), ["LED:OFF"]);
     await page.clock.runFor(14550); // React more than two seconds after blue first appeared.
@@ -717,14 +717,14 @@ for (const [width, height] of [[1280, 720], [390, 844]]) {
                 return readFightSignal(page);
             }
 
-            const left = await cueAt(100, "Pull right and lift.");
+            const left = await cueAt(100, "Pull right.");
             assert.ok(left.right > 0 && left.right < 160);
             const turning = await cueAt(5050, "Get ready to pull left.");
             const turned = await cueAt(5700, "Get ready to pull left.");
             assert.ok(turning.left > 202 && turning.left <= turning.right);
             if (motion === "reduce") assert.deepEqual(turned, turning);
             else assert.ok(turned.right > turning.right);
-            const right = await cueAt(7550, "Pull left and lift.");
+            const right = await cueAt(7550, "Pull left.");
             assert.ok(right.left > 202 && right.left <= right.right);
             assert.notDeepEqual(right, turned);
             const splash = await cueAt(12550, "Fish about to flee. Get ready to hold still.");
@@ -741,7 +741,7 @@ for (const [width, height] of [[1280, 720], [390, 844]]) {
             await page.evaluate(() => window.feedUsb("HOLD:0\nYANK\n"));
             await game.receipt("Distance: 40");
             assert.equal((await readFightSignal(page)).arrowPixels, 0);
-            await game.visible("Pull left and lift.");
+            await game.visible("Pull left.");
             const nextTurn = await cueAt(20700, "Get ready to pull right.");
             assert.ok(nextTurn.right > 0 && nextTurn.right < 160);
             await page.evaluate(() => window.unplugUsb());
@@ -844,14 +844,13 @@ for (const resume of ["before", "at"]) {
             await page.evaluate(() => window.feedUsb("YANK\n"));
             await game.receipt("Distance: 40");
         } else {
-            await game.receipt("Controller motion window expired. Cast again.");
+            // The rod sends no gestures after its deadline, so the unfinished fight ends with the fish lost
+            await game.receipt("Fish lost");
             await game.visible("Last pull: Hook");
             await page.evaluate(() => window.feedUsb("YANK\nTILT:R\n"));
             await page.clock.runFor(32);
-            await game.visible("Meter running.");
-            assert.equal(await game.signal(), "Casting meter");
-            assert.equal(await page.getByText(/Distance:|Fish lost|Level progress:/).count(), 0);
-            assert.deepEqual((await game.feedback()).slice(beforeReturn), ["LED:RED"]);
+            await game.visible("Cast again");
+            assert.ok((await game.feedback()).slice(beforeReturn).includes("BUZZ:LOST"));
         }
     });
 }
@@ -1236,7 +1235,7 @@ test("late receipts cannot start the float after unplugging, reconnecting or lea
     await visible("Saving cast…");
     await visible("Last throw strength: 80");
     await page.getByRole("link", { name: "Back to home" }).press("Enter");
-    await page.getByRole("link", { name: "Open game" }).press("Enter");
+    await page.getByRole("link", { name: /^Practice/ }).press("Enter");
     await visible("USB disconnected.");
     await onPreviousPage.fulfill({ status: 201, json: { id: 3, levelId: 7, fish: secondFish } });
     await page.clock.runFor(32);
@@ -1258,7 +1257,7 @@ test("leaving during the bite releases the cast and the next visit starts with a
     await page.clock.runFor(5020);
     assert.match(await game.signal(), /Two rings/);
     await page.getByRole("link", { name: "Back to home" }).press("Enter");
-    await page.getByRole("link", { name: "Open game" }).press("Enter");
+    await page.getByRole("link", { name: /^Practice/ }).press("Enter");
     await visible("USB disconnected.");
     await page.clock.runFor(6000);
     await visible("Meter ready.");

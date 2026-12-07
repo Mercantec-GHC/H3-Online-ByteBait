@@ -1,156 +1,171 @@
-@* The hub (S3.5): sell caught fish and buy a better rod, bait and line.
+@* The hub (S3.5): sell caught fish and buy a better rod, bait and line. It looks like a harbour fish market:
+   a picture of the stalls at the top, and selling and buying as two stalls of their own.
    Plain buttons and checkboxes, so everything works with the keyboard (Tab, Space, Enter) as well as the mouse. *@
 @page "/hub"
 @attribute [Authorize]
+@implements IAsyncDisposable
 @using System.Globalization
 @inject HubClient HubApi
+@inject IJSRuntime JS
+@inject ILogger<Hub> Logger
 
 <PageTitle>Hub | ByteBait</PageTitle>
 
 <main class="hub-page">
-    <h1>Hub</h1>
+    <div class="hub-content">
+        <h1>Hub: the fish market</h1>
 
-    @if (loadFailed)
-    {
-        <div class="admin-load-error" role="alert">
-            <p class="account-error">
-                @(hub is null ? "Couldn't load the hub." : "Couldn't load the latest hub, so what you see may be out of date.")
-            </p>
-            <button type="button" @onclick="LoadAsync" disabled="@sending">Try again</button>
-        </div>
-    }
-
-    @if (hub is null)
-    {
-        @if (!loadFailed)
-        {
-            <p>Loading the hub…</p>
-        }
-    }
-    else
-    {
-        <p class="hub-money">Money: <strong>@hub.Money</strong></p>
-
-        <div role="status">
-            @if (message is not null)
-            {
-                <p>@message</p>
-            }
+        <div class="market-frame">
+            <canvas @ref="marketCanvas" width="320" height="180" role="img"
+                    aria-label="A harbour fish market with three stalls for fish, bait and rods, their sellers behind the counters and people walking on the cobbles.">
+            </canvas>
         </div>
 
-        @if (error is not null)
+        @if (loadFailed)
         {
-            <p class="account-error" role="alert">@error.Message</p>
+            <div class="admin-load-error" role="alert">
+                <p class="account-error">
+                    @(hub is null ? "Couldn't load the hub." : "Couldn't load the latest hub, so what you see may be out of date.")
+                </p>
+                <button type="button" @onclick="LoadAsync" disabled="@sending">Try again</button>
+            </div>
         }
 
-        <section aria-labelledby="fish-heading">
-            <h2 id="fish-heading">Your fish</h2>
-
-            @if (hub.Fish.Count == 0)
+        @if (hub is null)
+        {
+            @if (!loadFailed)
             {
-                <p>No fish to sell. Go fishing and come back with your catch.</p>
+                <p>Loading the hub…</p>
             }
-            else
+        }
+        else
+        {
+            <p class="hub-money">Money: <strong>@hub.Money</strong></p>
+
+            <div role="status">
+                @if (message is not null)
+                {
+                    <p>@message</p>
+                }
+            </div>
+
+            @if (error is not null)
             {
+                <p class="account-error" role="alert">@error.Message</p>
+            }
+
+            <section class="stall stall-fish" aria-labelledby="fish-heading">
+                <h2 id="fish-heading">Your fish</h2>
+                <p class="stall-intro">The fishmonger buys your catch.</p>
+
+                @if (hub.Fish.Count == 0)
+                {
+                    <p>No fish to sell. Go fishing and come back with your catch.</p>
+                }
+                else
+                {
+                    <div class="table-scroll">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th scope="col">
+                                        <input type="checkbox" id="select-all" checked="@AllSelected" @onchange="ToggleAll"
+                                               aria-label="Select all fish" disabled="@sending" />
+                                    </th>
+                                    <th scope="col">Fish</th>
+                                    <th scope="col">Rarity</th>
+                                    <th scope="col">Weight</th>
+                                    <th scope="col">Length</th>
+                                    <th scope="col">Lane</th>
+                                    <th scope="col">Price</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var fish in hub.Fish)
+                                {
+                                    <tr>
+                                        <td>
+                                            <input type="checkbox" id="fish-@fish.CatchId" checked="@selected.Contains(fish.CatchId)"
+                                                   @onchange="() => Toggle(fish.CatchId)" disabled="@sending" />
+                                        </td>
+                                        <td><label for="fish-@fish.CatchId">@fish.Name</label></td>
+                                        <td>@fish.Rarity</td>
+                                        <td>@Format(fish.WeightKg) kg</td>
+                                        <td>@Format(fish.LengthCm) cm</td>
+                                        <td>@fish.LaneNumber</td>
+                                        <td>@fish.Price</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <button type="button" @onclick="SellAsync" disabled="@(sending || selected.Count == 0)">
+                        @(selected.Count == 0 ? "Choose fish to sell" : $"Sell {selected.Count} fish for {SelectedValue}")
+                    </button>
+                }
+            </section>
+
+            <section class="stall stall-shop" aria-labelledby="shop-heading">
+                <h2 id="shop-heading">Shop</h2>
+                <p>
+                    You fish with rod @hub.Gear.RodPower, bait @hub.Gear.BaitPower and line @hub.Gear.LinePower.
+                    A better rod gives bigger fish, better bait more rare fish, and a better line makes the fight easier.
+                    The best item of each type is the one you use.
+                </p>
+
                 <div class="table-scroll">
                     <table>
                         <thead>
                             <tr>
-                                <th scope="col">
-                                    <input type="checkbox" id="select-all" checked="@AllSelected" @onchange="ToggleAll"
-                                           aria-label="Select all fish" disabled="@sending" />
-                                </th>
-                                <th scope="col">Fish</th>
-                                <th scope="col">Rarity</th>
-                                <th scope="col">Weight</th>
-                                <th scope="col">Length</th>
-                                <th scope="col">Lane</th>
+                                <th scope="col">Type</th>
+                                <th scope="col">Name</th>
+                                <th scope="col">Power</th>
                                 <th scope="col">Price</th>
+                                <th scope="col"><span class="visually-hidden">Buy</span></th>
                             </tr>
                         </thead>
                         <tbody>
-                            @foreach (var fish in hub.Fish)
+                            @foreach (var item in hub.Equipment)
                             {
                                 <tr>
+                                    <td>@TypeName(item.Type)</td>
+                                    <td>@item.Name</td>
+                                    <td>@item.Power</td>
+                                    <td>@item.Price</td>
                                     <td>
-                                        <input type="checkbox" id="fish-@fish.CatchId" checked="@selected.Contains(fish.CatchId)"
-                                               @onchange="() => Toggle(fish.CatchId)" disabled="@sending" />
+                                        @if (item.InUse)
+                                        {
+                                            <span>In use</span>
+                                        }
+                                        else if (item.Owned)
+                                        {
+                                            <span>Owned</span>
+                                        }
+                                        else
+                                        {
+                                            <button type="button" @onclick="() => BuyAsync(item)"
+                                                    disabled="@(sending || item.Price > hub.Money)"
+                                                    aria-label="Buy @item.Name for @item.Price">
+                                                @(item.Price > hub.Money ? "Not enough money" : "Buy")
+                                            </button>
+                                        }
                                     </td>
-                                    <td><label for="fish-@fish.CatchId">@fish.Name</label></td>
-                                    <td>@fish.Rarity</td>
-                                    <td>@Format(fish.WeightKg) kg</td>
-                                    <td>@Format(fish.LengthCm) cm</td>
-                                    <td>@fish.LaneNumber</td>
-                                    <td>@fish.Price</td>
                                 </tr>
                             }
                         </tbody>
                     </table>
                 </div>
+            </section>
 
-                <button type="button" @onclick="SellAsync" disabled="@(sending || selected.Count == 0)">
-                    @(selected.Count == 0 ? "Choose fish to sell" : $"Sell {selected.Count} fish for {SelectedValue}")
-                </button>
-            }
-        </section>
-
-        <section aria-labelledby="shop-heading">
-            <h2 id="shop-heading">Shop</h2>
-            <p>
-                You fish with rod @hub.Gear.RodPower, bait @hub.Gear.BaitPower and line @hub.Gear.LinePower.
-                A better rod gives bigger fish, better bait more rare fish, and a better line makes the fight easier.
-                The best item of each type is the one you use.
-            </p>
-
-            <div class="table-scroll">
-                <table>
-                    <thead>
-                        <tr>
-                            <th scope="col">Type</th>
-                            <th scope="col">Name</th>
-                            <th scope="col">Power</th>
-                            <th scope="col">Price</th>
-                            <th scope="col"><span class="visually-hidden">Buy</span></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var item in hub.Equipment)
-                        {
-                            <tr>
-                                <td>@TypeName(item.Type)</td>
-                                <td>@item.Name</td>
-                                <td>@item.Power</td>
-                                <td>@item.Price</td>
-                                <td>
-                                    @if (item.InUse)
-                                    {
-                                        <span>In use</span>
-                                    }
-                                    else if (item.Owned)
-                                    {
-                                        <span>Owned</span>
-                                    }
-                                    else
-                                    {
-                                        <button type="button" @onclick="() => BuyAsync(item)"
-                                                disabled="@(sending || item.Price > hub.Money)"
-                                                aria-label="Buy @item.Name for @item.Price">
-                                            @(item.Price > hub.Money ? "Not enough money" : "Buy")
-                                        </button>
-                                    }
-                                </td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-        </section>
-
-        <a href="/game">Back to the game</a>
-    }
+            <a class="hub-back" href="/">Back to the start page</a>
+        }
+    </div>
 </main>
 
 @code {
+    private ElementReference marketCanvas;
+    private IJSObjectReference? marketModule;
     private HubState? hub;
     private readonly HashSet<int> selected = [];
     private bool loadFailed;
@@ -163,6 +178,36 @@
     private int SelectedValue => hub?.Fish.Where(f => selected.Contains(f.CatchId)).Sum(f => f.Price) ?? 0;
 
     protected override Task OnInitializedAsync() => LoadAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            marketModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/market-scene.js");
+            await marketModule.InvokeVoidAsync("drawMarketScene", marketCanvas);
+        }
+        catch (JSException exception)
+        {
+            // Selling and buying still work without the picture
+            Logger.LogError(exception, "Unable to draw the fish market.");
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (marketModule is not null)
+        {
+            try
+            {
+                await marketModule.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // The page is already gone
+            }
+        }
+    }
 
     private async Task LoadAsync()
     {

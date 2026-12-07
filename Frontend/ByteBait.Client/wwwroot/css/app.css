@@ -3,15 +3,6 @@ body {
     margin: 0;
 }
 
-.home-page {
-    padding: 1.5rem;
-}
-
-.home-page a:focus-visible {
-    outline: 3px solid #006b3c;
-    outline-offset: 4px;
-}
-
 .valid.modified:not([type=checkbox]) {
     outline: 1px solid #26b050;
 }

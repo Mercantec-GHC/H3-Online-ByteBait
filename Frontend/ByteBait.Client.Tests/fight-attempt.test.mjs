@@ -116,6 +116,8 @@ test("only left and right can define a fish direction or move the fish on a tilt
 });
 
 // Milliseconds since hooking at level one, as seen by the player.
+// A swim phase without a correct pull lets the fish pull away when it ends, so a fight left alone
+// has gained two pulls (+10 × strength each, at 5 and 12.5 seconds) by the time the first flee starts.
 const firstTurn = 5000;
 const secondSwim = 7500;
 const fleeWarning = 12500;
@@ -160,7 +162,7 @@ test("a hold carried into the flee starts earning its 500 ms only when the warni
     assert.equal(fight.phase, "fleeing");
     fight.applyInput(yank, firstBlue - 1);
     assert.equal(fight.phase, "fleeing");
-    assert.equal(fight.distance, 50);
+    assert.equal(fight.distance, 70);
     fight.update(firstBlue);
     assert.equal(fight.phase, "yankReady");
 });
@@ -177,7 +179,7 @@ test("releasing before the signal restarts hold timing; repeated HOLD:1 preserve
     assert.equal(fight.phase, "fleeing");
     fight.update(firstBlue + 1000);
     assert.equal(fight.phase, "yankReady");
-    assert.equal(fight.distance, 50);
+    assert.equal(fight.distance, 70);
 });
 
 test("release followed by yank in one USB read reels in once, including at window opening", () => {
@@ -189,15 +191,18 @@ test("release followed by yank in one USB read reels in once, including at windo
         assert.equal(fight.applyInput(yank, yankAtMs), null);
         assert.equal(fight.phase, "swimming");
         assert.equal(fight.fishDirection, "right");
-        assert.equal(fight.distance, 40);
+        assert.equal(fight.distance, 60);
         fight.applyInput(yank, yankAtMs);
-        assert.equal(fight.distance, 40);
+        assert.equal(fight.distance, 60);
 
         fight.update(yankAtMs + firstTurn);
         assert.equal(fight.phase, "turnWarning");
         assert.equal(fight.warningDirection, "left");
     }
 });
+
+// The distance when the first flee starts, after two swims without a correct pull
+const beforeFlee = strength => 50 + 2 * 10 * strength;
 
 for (const [strength, afterFishPull] of strengthCases) {
     test(`a hold completed at the flee deadline earns a full yank window and reels in 10 at strength ${strength}`, () => {
@@ -206,7 +211,7 @@ for (const [strength, afterFishPull] of strengthCases) {
         fight.update(fleeDeadline);
         assert.equal(fight.phase, "yankReady");
         fight.applyInput(yank, fleeDeadline + 3499);
-        assert.equal(fight.distance, 40);
+        assert.equal(fight.distance, beforeFlee(strength) - 10);
     });
 
     test(`missing either deadline at strength ${strength} lets the fish pull away to ${afterFishPull} once`, () => {
@@ -215,15 +220,17 @@ for (const [strength, afterFishPull] of strengthCases) {
             if (holdAtMs !== null) fight.applyInput(hold, holdAtMs);
             fight.update(fleeDeadline - 1);
             assert.equal(fight.phase, holdAtMs === firstFlee ? "yankReady" : "fleeing");
-            assert.equal(fight.distance, 50);
+            assert.equal(fight.distance, beforeFlee(strength));
 
             // A hold at flee onset earns blue 500 ms later; both paths expire at 19 seconds.
             fight.applyInput(yank, fleeDeadline);
-            assert.equal(fight.distance, afterFishPull);
+            assert.equal(fight.distance, beforeFlee(strength) + afterFishPull - 50);
             fight.update(fleeDeadline);
-            assert.equal(fight.distance, afterFishPull);
+            assert.equal(fight.distance, beforeFlee(strength) + afterFishPull - 50);
             assert.equal(fight.phase, "swimming");
             assert.equal(fight.fishDirection, "right");
+            // Reel in once, so this swim doesn't cost another pull (at strength 1.5 that would lose the fish)
+            fight.applyInput(tiltLeft, fleeDeadline + 1);
             fight.update(fleeDeadline + firstTurn);
             assert.equal(fight.phase, "turnWarning");
             assert.equal(fight.warningDirection, "left");
@@ -233,7 +240,10 @@ for (const [strength, afterFishPull] of strengthCases) {
 
 test("a valid yank lands the fish at zero and reports the catch once", () => {
     const fight = createFightAttempt("left");
-    for (let count = 0; count < 4; count++) fight.applyInput(tiltRight);
+    for (let count = 0; count < 3; count++) fight.applyInput(tiltRight);
+    // The fish turned right at 7.5 seconds: one left pull in that swim keeps it from pulling away
+    fight.applyInput(tiltLeft, secondSwim + 500);
+    assert.equal(fight.distance, 10);
     fight.applyInput(hold, firstFlee);
     assert.equal(fight.applyInput(yank, firstBlue), "caught");
     assert.equal(fight.update(25000), null);
@@ -261,13 +271,14 @@ test("skipping frames replays the same warnings, hold and timeouts at their orig
     const sparse = createFightAttempt("left");
     dense.applyInput(hold, 0);
     sparse.applyInput(hold, 0);
-    for (let ms = 0; ms < 43100; ms += 37) dense.update(ms);
+    // Left alone: +10 at 5 s and 12.5 s, the missed yank +10 at 19 s and the next swim +10 at 24 s
+    for (let ms = 0; ms < 26000; ms += 37) dense.update(ms);
     for (const fight of [dense, sparse]) {
-        fight.update(43100);
-        assert.equal(fight.distance, 70);
+        fight.update(26000);
+        assert.equal(fight.distance, 90);
         assert.equal(fight.phase, "turnWarning");
-        assert.equal(fight.fishDirection, "left");
-        assert.equal(fight.warningDirection, "right");
+        assert.equal(fight.fishDirection, "right");
+        assert.equal(fight.warningDirection, "left");
         assert.equal(fight.update(100000), "lost");
         assert.equal(fight.update(100000), null);
     }
@@ -281,7 +292,52 @@ test("a late input cannot move the fish in a newer phase or rewind the hold time
     fight.update(firstBlue);
     assert.equal(fight.phase, "yankReady");
     fight.applyInput(yank, firstFlee + 400);
-    assert.equal(fight.distance, 50);
+    assert.equal(fight.distance, 70);
     fight.applyInput(yank);
+    assert.equal(fight.distance, 60);
+});
+
+// ---------- A swim without a correct pull (found in the integration test, #28) ----------
+
+for (const [strength, afterFishPull] of strengthCases) {
+    test(`a swim that ends without a correct pull lets the fish pull away to ${afterFishPull} at strength ${strength}`, () => {
+        const fight = createFightAttempt("left", strength);
+        fight.update(firstTurn - 1);
+        assert.equal(fight.distance, 50);
+        fight.update(firstTurn);
+        assert.equal(fight.phase, "turnWarning");
+        assert.equal(fight.distance, afterFishPull);
+    });
+}
+
+test("one correct pull in the swim keeps the fish from pulling away when it ends", () => {
+    const fight = createFightAttempt("left");
+    fight.applyInput(tiltRight, 4999);
+    fight.update(firstTurn);
     assert.equal(fight.distance, 40);
+});
+
+test("a wrong pull alone costs twice: once at the pull and once when the swim ends", () => {
+    const fight = createFightAttempt("left");
+    fight.applyInput(tiltLeft, 1000);
+    assert.equal(fight.distance, 60);
+    fight.update(firstTurn);
+    assert.equal(fight.distance, 70);
+});
+
+test("a pull during the turn warning doesn't count for the next swim", () => {
+    const fight = createFightAttempt("left");
+    fight.applyInput(tiltRight, 1000);
+    fight.applyInput(tiltLeft, firstTurn + 100); // Ignored: the fish hasn't turned yet
+    fight.update(fleeWarning);
+    assert.equal(fight.phase, "fleeWarning");
+    assert.equal(fight.distance, 50);
+});
+
+test("doing nothing loses the fish once it reaches 100", () => {
+    const fight = createFightAttempt("left", 1.5);
+    // +15 at 5 s and 12.5 s, the missed flee +15 at 19 s, the next swim +15 at 24 s and so on
+    assert.equal(fight.update(100000), "lost");
+    assert.equal(fight.distance, 100);
+    assert.equal(fight.phase, "finished");
 });

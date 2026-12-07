@@ -527,18 +527,17 @@
     {
       "key": "S2.12",
       "title": "[S2.12] Integrationstest: fang en fisk på bane 1 kun med Oplà'en",
-      "milestone": "Sprint 2 – Spilbar kerne (v0.2.0)",
+      "milestone": "Sprint 4 – Finpudsning (v1.0.0)",
       "labels": [
         "sprint-task",
         "test"
       ],
       "assignees": [
-        "Bjarke",
         "Andreas",
         "Frederik",
         "Abdi"
       ],
-      "body": "<!-- key: S2.12 -->\n<!-- due: 2026-11-27 -->\n\n**Ansvarlig:** Bjarke (med Andreas, Frederik, Abdi)\n**Deadline:** fre 27/11\n\n**Afhænger af:** {{S2.1}}, {{S2.3}}, {{S2.5}}, {{S2.6}}, {{S2.8}}, {{S2.14}}, {{S2.15}}\n**Bidrager til:** {{DOD9}}\n\n## Mål\nDen spilbare kerne virker hele vejen i Test-ByteBait.\n\n## Opgaver\n- [ ] Log ind med en spillerkonto\n- [ ] Kast → krogning → fight → fisk fanget\n- [ ] Fisken vælges på serveren og gemmes på spillerens konto i Neon\n- [ ] LED'er og buzzer følger\n- [ ] Notér fejl som issues\n\n## Færdig når\nHele gruppen har fanget en fisk på bane 1 i Test-ByteBait, og fundne fejl er oprettet som issues.",
+      "body": "<!-- key: S2.12 -->\n<!-- due: 2026-12-04 -->\n\n**Ansvarlig:** Andreas (med Frederik, Abdi)\n**Deadline:** fre 4/12\n\n**Afhænger af:** {{S2.1}}, {{S2.3}}, {{S2.5}}, {{S2.6}}, {{S2.8}}, {{S2.14}}, {{S2.15}}\n**Bidrager til:** {{DOD9}}\n\n## Mål\nDen spilbare kerne virker hele vejen i Test-ByteBait.\n\n## Opgaver\n- [ ] Log ind med en spillerkonto\n- [ ] Kast → krogning → fight → fisk fanget\n- [ ] Fisken vælges på serveren og gemmes på spillerens konto i Neon\n- [ ] LED'er og buzzer følger\n- [ ] Notér fejl som issues\n\n## Færdig når\nHele gruppen har fanget en fisk på bane 1 i Test-ByteBait, og fundne fejl er oprettet som issues.",
       "managed": "create"
     },
     {
@@ -606,7 +605,7 @@
     {
       "key": "S3.1",
       "title": "[S3.1] Spil: bane 2–4 (Gudenåen, Ringkøbing Havn, Vejle til havs)",
-      "milestone": "Sprint 3 – Feature complete (v0.3.0)",
+      "milestone": "Sprint 4 – Finpudsning (v1.0.0)",
       "labels": [
         "sprint-task",
         "game"
@@ -614,29 +613,28 @@
       "assignees": [
         "Andreas"
       ],
-      "body": "<!-- key: S3.1 -->\n<!-- due: 2026-12-01 -->\n\n**Ansvarlig:** Andreas\n**Deadline:** tir 1/12\n\n**Afhænger af:** {{S2.6}}\n**Bidrager til:** {{DOD4}}\n\n## Mål\nAlle fire baner findes med egne omgivelser.\n\n## Opgaver\n- [ ] Gudenåen ved Silkeborg\n- [ ] Ringkøbing Havn\n- [ ] Til havs ved Vejle\n- [ ] Valg af bane\n\n## Færdig når\nKoden er merget til `dev` via en PR med `Closes #<dette issue>`, CI er grøn, og det virker i Test-ByteBait.",
+      "body": "<!-- key: S3.1 -->\n<!-- due: 2026-12-07 -->\n\n**Ansvarlig:** Andreas\n**Deadline:** man 7/12\n\n**Afhænger af:** {{S2.6}}\n**Bidrager til:** {{DOD4}}\n\n## Mål\nAlle fire baner findes med egne omgivelser.\n\n## Opgaver\n- [ ] Gudenåen ved Silkeborg\n- [ ] Ringkøbing Havn\n- [ ] Til havs ved Vejle\n- [ ] Valg af bane\n\n## Færdig når\nKoden er merget til `dev` via en PR med `Closes #<dette issue>`, CI er grøn, og det virker i Test-ByteBait.",
       "managed": "create"
     },
     {
       "key": "S3.2",
       "title": "[S3.2] Niveauer: 2 pr. bane, krav på 10/15/20/25 fisk, lås næste bane op",
-      "milestone": "Sprint 3 – Feature complete (v0.3.0)",
+      "milestone": "Sprint 4 – Finpudsning (v1.0.0)",
       "labels": [
         "sprint-task",
         "game",
         "backend"
       ],
       "assignees": [
-        "Andreas",
-        "Bjarke"
+        "Andreas"
       ],
-      "body": "<!-- key: S3.2 -->\n<!-- due: 2026-12-02 -->\n\n**Ansvarlig:** Andreas (med Bjarke)\n**Deadline:** ons 2/12\n\n**Afhænger af:** {{S3.1}}, {{S2.7}}\n**Bidrager til:** {{DOD4}}\n\n## Mål\nProgressionen virker: man klarer en bane og åbner den næste.\n\n## Opgaver\n- [ ] 2 niveauer pr. bane\n- [ ] Krav: 10 fisk (bane 1), 15 (bane 2), 20 (bane 3), 25 (bane 4) fordelt på 2 niveauer\n- [ ] Fremskridt gemmes i backend\n- [ ] Næste bane låses op\n\n## Færdig når\nKoden er merget til `dev` via en PR med `Closes #<dette issue>`, CI er grøn, og det virker i Test-ByteBait.",
+      "body": "<!-- key: S3.2 -->\n<!-- due: 2026-12-07 -->\n\n**Ansvarlig:** Andreas\n**Deadline:** man 7/12\n\n**Afhænger af:** {{S3.1}}, {{S2.7}}\n**Bidrager til:** {{DOD4}}\n\n## Mål\nProgressionen virker: man klarer en bane og åbner den næste.\n\n## Opgaver\n- [ ] 2 niveauer pr. bane\n- [ ] Krav: 10 fisk (bane 1), 15 (bane 2), 20 (bane 3), 25 (bane 4) fordelt på 2 niveauer\n- [ ] Fremskridt gemmes i backend\n- [ ] Næste bane låses op\n\n## Færdig når\nKoden er merget til `dev` via en PR med `Closes #<dette issue>`, CI er grøn, og det virker i Test-ByteBait.",
       "managed": "create"
     },
     {
       "key": "S3.3",
       "title": "[S3.3] Spil: vis vejr og nat i byen",
-      "milestone": "Sprint 3 – Feature complete (v0.3.0)",
+      "milestone": "Sprint 4 – Finpudsning (v1.0.0)",
       "labels": [
         "sprint-task",
         "game"
@@ -644,7 +642,7 @@
       "assignees": [
         "Andreas"
       ],
-      "body": "<!-- key: S3.3 -->\n<!-- due: 2026-12-02 -->\n\n**Ansvarlig:** Andreas\n**Deadline:** ons 2/12\n\n**Afhænger af:** {{S2.9}}\n**Bidrager til:** {{DOD5}}\n\n## Mål\nSpilleren kan se det rigtige vejr i byen.\n\n## Opgaver\n- [ ] Regn, blæst og storm vises\n- [ ] Nat når det er mørkt i byen\n\n## Færdig når\nKoden er merget til `dev` via en PR med `Closes #<dette issue>`, CI er grøn, og det virker i Test-ByteBait.",
+      "body": "<!-- key: S3.3 -->\n<!-- due: 2026-12-08 -->\n\n**Ansvarlig:** Andreas\n**Deadline:** tir 8/12\n\n**Afhænger af:** {{S2.9}}\n**Bidrager til:** {{DOD5}}\n\n## Mål\nSpilleren kan se det rigtige vejr i byen.\n\n## Opgaver\n- [ ] Regn, blæst og storm vises\n- [ ] Nat når det er mørkt i byen\n\n## Færdig når\nKoden er merget til `dev` via en PR med `Closes #<dette issue>`, CI er grøn, og det virker i Test-ByteBait.",
       "managed": "create"
     },
     {
@@ -724,23 +722,22 @@
     {
       "key": "S3.9",
       "title": "[S3.9] Arduino: WiFi direkte til Dokploy med samme beskeder som USB",
-      "milestone": "Sprint 3 – Feature complete (v0.3.0)",
+      "milestone": "Sprint 4 – Finpudsning (v1.0.0)",
       "labels": [
         "sprint-task",
         "arduino",
         "communication"
       ],
       "assignees": [
-        "Abdi",
-        "Bjarke"
+        "Abdi"
       ],
-      "body": "<!-- key: S3.9 -->\n<!-- due: 2026-12-01 -->\n\n**Ansvarlig:** Abdi (med Bjarke)\n**Deadline:** tir 1/12\n\n**Afhænger af:** {{S1.3}}, {{S1.4}}\n**Bidrager til:** {{DOD9}}\n\n## Mål\nOplà'en kan spilles trådløst, og USB virker stadig.\n\n## Opgaver\n- [ ] Forbind til WiFi (WiFiNINA), koder i `arduino_secrets.h` (ikke i repoet)\n- [ ] Forbind til Test-ByteBait/Main-ByteBait over HTTPS\n- [ ] Samme beskeder som USB\n- [ ] Automatisk valg: WiFi hvis forbundet, ellers USB\n- [ ] Genforbindelse uden at spillet går tabt\n- [ ] 15 minutters sammenhængende test\n\n## Færdig når\nKoden er merget til `dev` via en PR med `Closes #<dette issue>`, CI er grøn, og det virker i Test-ByteBait.",
+      "body": "<!-- key: S3.9 -->\n<!-- due: 2026-12-07 -->\n\n**Ansvarlig:** Abdi\n**Deadline:** man 7/12\n\n**Afhænger af:** {{S1.3}}, {{S1.4}}\n**Bidrager til:** {{DOD9}}\n\n## Mål\nOplà'en kan spilles trådløst, og USB virker stadig.\n\n## Opgaver\n- [ ] Forbind til WiFi (WiFiNINA), koder i `arduino_secrets.h` (ikke i repoet)\n- [ ] Forbind til Test-ByteBait/Main-ByteBait over HTTPS\n- [ ] Samme beskeder som USB\n- [ ] Automatisk valg: WiFi hvis forbundet, ellers USB\n- [ ] Genforbindelse uden at spillet går tabt\n- [ ] 15 minutters sammenhængende test\n\n## Færdig når\nKoden er merget til `dev` via en PR med `Closes #<dette issue>`, CI er grøn, og det virker i Test-ByteBait.",
       "managed": "create"
     },
     {
       "key": "S3.10",
       "title": "[S3.10] Navigation i menuer og hub med tastatur og mus",
-      "milestone": "Sprint 3 – Feature complete (v0.3.0)",
+      "milestone": "Sprint 4 – Finpudsning (v1.0.0)",
       "labels": [
         "sprint-task",
         "frontend",
@@ -749,30 +746,29 @@
       "assignees": [
         "Andreas"
       ],
-      "body": "<!-- key: S3.10 -->\n<!-- due: 2026-12-02 -->\n\n**Ansvarlig:** Andreas\n**Deadline:** ons 2/12\n\n**Afhænger af:** {{S3.5}}\n**Bidrager til:** {{DOD9}}\n\n## Mål\nMan kan komme rundt i spillet uden at røre koden.\n\n## Opgaver\n- [ ] Menu: vælg bane, hub, akvarium\n- [ ] Tastaturgenveje og mus\n- [ ] Tydelig markering af valgt punkt\n\n## Færdig når\nKoden er merget til `dev` via en PR med `Closes #<dette issue>`, CI er grøn, og det virker i Test-ByteBait.",
+      "body": "<!-- key: S3.10 -->\n<!-- due: 2026-12-08 -->\n\n**Ansvarlig:** Andreas\n**Deadline:** tir 8/12\n\n**Afhænger af:** {{S3.5}}\n**Bidrager til:** {{DOD9}}\n\n## Mål\nMan kan komme rundt i spillet uden at røre koden.\n\n## Opgaver\n- [ ] Menu: vælg bane, hub, akvarium\n- [ ] Tastaturgenveje og mus\n- [ ] Tydelig markering af valgt punkt\n\n## Færdig når\nKoden er merget til `dev` via en PR med `Closes #<dette issue>`, CI er grøn, og det virker i Test-ByteBait.",
       "managed": "create"
     },
     {
       "key": "S3.11",
       "title": "[S3.11] Integrationstest: bane → kast → fight → hub → næste niveau (USB og WiFi)",
-      "milestone": "Sprint 3 – Feature complete (v0.3.0)",
+      "milestone": "Sprint 4 – Finpudsning (v1.0.0)",
       "labels": [
         "sprint-task",
         "test"
       ],
       "assignees": [
         "Frederik",
-        "Bjarke",
         "Andreas",
         "Abdi"
       ],
-      "body": "<!-- key: S3.11 -->\n<!-- due: 2026-12-03 -->\n\n**Ansvarlig:** Frederik (med Bjarke, Andreas, Abdi)\n**Deadline:** tor 3/12\n\n**Afhænger af:** {{S3.1}}, {{S3.2}}, {{S3.5}}, {{S3.6}}, {{S3.9}}, {{S3.10}}\n**Bidrager til:** {{DOD9}}\n\n## Mål\nHele loopet virker i Test-ByteBait over både USB og WiFi.\n\n## Opgaver\n- [ ] Spil en hel bane over USB\n- [ ] Spil en hel bane over WiFi\n- [ ] Hub, akvarium og admin virker\n- [ ] Notér fejl som issues\n\n## Færdig når\nHele loopet er spillet over USB og WiFi i Test-ByteBait, og fundne fejl er oprettet som issues.",
+      "body": "<!-- key: S3.11 -->\n<!-- due: 2026-12-08 -->\n\n**Ansvarlig:** Frederik (med Andreas, Abdi)\n**Deadline:** tir 8/12\n\n**Afhænger af:** {{S3.1}}, {{S3.2}}, {{S3.5}}, {{S3.6}}, {{S3.9}}, {{S3.10}}\n**Bidrager til:** {{DOD9}}\n\n## Mål\nHele loopet virker i Test-ByteBait over både USB og WiFi.\n\n## Opgaver\n- [ ] Spil en hel bane over USB\n- [ ] Spil en hel bane over WiFi\n- [ ] Hub, akvarium og admin virker\n- [ ] Notér fejl som issues\n\n## Færdig når\nHele loopet er spillet over USB og WiFi i Test-ByteBait, og fundne fejl er oprettet som issues.",
       "managed": "create"
     },
     {
       "key": "S3.12",
       "title": "[S3.12] Brugertest med 3–5 personer uden for gruppen",
-      "milestone": "Sprint 3 – Feature complete (v0.3.0)",
+      "milestone": "Sprint 4 – Finpudsning (v1.0.0)",
       "labels": [
         "sprint-task",
         "test",
@@ -780,11 +776,10 @@
       ],
       "assignees": [
         "Abdi",
-        "Bjarke",
         "Andreas",
         "Frederik"
       ],
-      "body": "<!-- key: S3.12 -->\n<!-- due: 2026-12-03 -->\n\n**Ansvarlig:** Abdi (med Bjarke, Andreas, Frederik)\n**Deadline:** tor 3/12\n\n**Afhænger af:** {{S3.11}}\n**Bidrager til:** {{DOD9}}\n\n## Mål\nSpillet er testet af nogen, der ikke har bygget det.\n\n## Opgaver\n- [ ] Find 3–5 testpersoner\n- [ ] Lad dem spille uden forklaring\n- [ ] Ét issue pr. test med skabelonen Brugertest\n- [ ] Saml og prioritér fundene i dette issue\n\n## Færdig når\nBrugertest-issues er oprettet, og fundene er prioriteret til sprint 4.",
+      "body": "<!-- key: S3.12 -->\n<!-- due: 2026-12-08 -->\n\n**Ansvarlig:** Abdi (med Andreas, Frederik)\n**Deadline:** tir 8/12\n\n**Afhænger af:** {{S3.11}}\n**Bidrager til:** {{DOD9}}\n\n## Mål\nSpillet er testet af nogen, der ikke har bygget det.\n\n## Opgaver\n- [ ] Find 3–5 testpersoner\n- [ ] Lad dem spille uden forklaring\n- [ ] Ét issue pr. test med skabelonen Brugertest\n- [ ] Saml og prioritér fundene i dette issue\n\n## Færdig når\nBrugertest-issues er oprettet, og fundene er prioriteret til sprint 4.",
       "managed": "create"
     },
     {
@@ -812,12 +807,11 @@
         "user-test"
       ],
       "assignees": [
-        "Bjarke",
         "Andreas",
         "Frederik",
         "Abdi"
       ],
-      "body": "<!-- key: S4.1 -->\n<!-- due: 2026-12-09 -->\n\n**Ansvarlig:** Bjarke (med Andreas, Frederik, Abdi)\n**Deadline:** ons 9/12\n\n**Afhænger af:** {{S3.12}}\n**Bidrager til:** {{DOD9}}\n\n## Mål\nDe vigtigste fund fra brugertesten er rettet.\n\n## Opgaver\n- [ ] Hver fejl rettes af den, der ejer området\n- [ ] Link PR'er til brugertest-issues\n\n## Færdig når\nKoden er merget til `dev` via en PR med `Closes #<dette issue>`, CI er grøn, og det virker i Test-ByteBait.",
+      "body": "<!-- key: S4.1 -->\n<!-- due: 2026-12-09 -->\n\n**Ansvarlig:** Andreas (med Frederik, Abdi)\n**Deadline:** ons 9/12\n\n**Afhænger af:** {{S3.12}}\n**Bidrager til:** {{DOD9}}\n\n## Mål\nDe vigtigste fund fra brugertesten er rettet.\n\n## Opgaver\n- [ ] Hver fejl rettes af den, der ejer området\n- [ ] Link PR'er til brugertest-issues\n\n## Færdig når\nKoden er merget til `dev` via en PR med `Closes #<dette issue>`, CI er grøn, og det virker i Test-ByteBait.",
       "managed": "create"
     },
     {
@@ -830,10 +824,9 @@
         "database"
       ],
       "assignees": [
-        "Bjarke",
         "Frederik"
       ],
-      "body": "<!-- key: S4.2 -->\n<!-- due: 2026-12-08 -->\n\n**Ansvarlig:** Bjarke (med Frederik)\n**Deadline:** tir 8/12\n\n**Afhænger af:** {{S3.7}}\n**Bidrager til:** {{DOD8}}\n\n## Mål\nSpillet er hverken for let eller for svært.\n\n## Opgaver\n- [ ] Brug statistikken fra S3.8\n- [ ] Justér chancer, priser og niveaukrav i admin\n- [ ] Dokumentér de endelige værdier\n\n## Færdig når\nKoden er merget til `dev` via en PR med `Closes #<dette issue>`, CI er grøn, og det virker i Test-ByteBait.",
+      "body": "<!-- key: S4.2 -->\n<!-- due: 2026-12-08 -->\n\n**Ansvarlig:** Frederik\n**Deadline:** tir 8/12\n\n**Afhænger af:** {{S3.7}}\n**Bidrager til:** {{DOD8}}\n\n## Mål\nSpillet er hverken for let eller for svært.\n\n## Opgaver\n- [ ] Brug statistikken fra S3.8\n- [ ] Justér chancer, priser og niveaukrav i admin\n- [ ] Dokumentér de endelige værdier\n\n## Færdig når\nKoden er merget til `dev` via en PR med `Closes #<dette issue>`, CI er grøn, og det virker i Test-ByteBait.",
       "managed": "create"
     },
     {
@@ -874,11 +867,10 @@
       ],
       "assignees": [
         "Frederik",
-        "Bjarke",
         "Andreas",
         "Abdi"
       ],
-      "body": "<!-- key: S4.5 -->\n<!-- due: 2026-12-10 -->\n\n**Ansvarlig:** Frederik (med Bjarke, Andreas, Abdi)\n**Deadline:** tor 10/12\n\n**Afhænger af:** {{S4.1}}\n**Bidrager til:** {{DOD10}}\n\n## Mål\nKoden er klar til aflevering.\n\n## Opgaver\n- [ ] 0 advarsler i build\n- [ ] Tests til de vigtigste regler\n- [ ] Fjern død kode og TODO'er\n\n## Færdig når\nKoden er merget til `dev` via en PR med `Closes #<dette issue>`, CI er grøn, og det virker i Test-ByteBait.",
+      "body": "<!-- key: S4.5 -->\n<!-- due: 2026-12-10 -->\n\n**Ansvarlig:** Frederik (med Andreas, Abdi)\n**Deadline:** tor 10/12\n\n**Afhænger af:** {{S4.1}}\n**Bidrager til:** {{DOD10}}\n\n## Mål\nKoden er klar til aflevering.\n\n## Opgaver\n- [ ] 0 advarsler i build\n- [ ] Tests til de vigtigste regler\n- [ ] Fjern død kode og TODO'er\n\n## Færdig når\nKoden er merget til `dev` via en PR med `Closes #<dette issue>`, CI er grøn, og det virker i Test-ByteBait.",
       "managed": "create"
     },
     {
@@ -891,11 +883,10 @@
       ],
       "assignees": [
         "Frederik",
-        "Bjarke",
         "Andreas",
         "Abdi"
       ],
-      "body": "<!-- key: S4.6 -->\n<!-- due: 2026-12-10 -->\n\n**Ansvarlig:** Frederik (med Bjarke, Andreas, Abdi)\n**Deadline:** tor 10/12\n\n**Bidrager til:** {{DOD10}}\n\n## Mål\nEn ny udvikler kan sætte projektet op ud fra README'en.\n\n## Opgaver\n- [ ] Kom i gang: .NET, Neon, user-secrets\n- [ ] Arduino: biblioteker, `arduino_secrets.h`, USB/WiFi\n- [ ] Deployment: Dokploy, Test-ByteBait og Main-ByteBait\n- [ ] Arkitekturdiagram\n\n## Færdig når\nREADME'en er merget til `dev`, og en i gruppen har fulgt den fra bunden.",
+      "body": "<!-- key: S4.6 -->\n<!-- due: 2026-12-10 -->\n\n**Ansvarlig:** Frederik (med Andreas, Abdi)\n**Deadline:** tor 10/12\n\n**Bidrager til:** {{DOD10}}\n\n## Mål\nEn ny udvikler kan sætte projektet op ud fra README'en.\n\n## Opgaver\n- [ ] Kom i gang: .NET, Neon, user-secrets\n- [ ] Arduino: biblioteker, `arduino_secrets.h`, USB/WiFi\n- [ ] Deployment: Dokploy, Test-ByteBait og Main-ByteBait\n- [ ] Arkitekturdiagram\n\n## Færdig når\nREADME'en er merget til `dev`, og en i gruppen har fulgt den fra bunden.",
       "managed": "create"
     },
     {
@@ -907,12 +898,11 @@
         "docs"
       ],
       "assignees": [
-        "Bjarke",
-        "Andreas",
         "Frederik",
+        "Andreas",
         "Abdi"
       ],
-      "body": "<!-- key: S4.7 -->\n<!-- due: 2026-12-10 -->\n\n**Ansvarlig:** Bjarke (med Andreas, Frederik, Abdi)\n**Deadline:** tor 10/12\n\n**Bidrager til:** {{DOD10}}\n\n## Mål\nDokumentationen passer til det, vi afleverer.\n\n## Opgaver\n- [ ] Word-filer i `docs/`\n- [ ] `docs/api-contract.md`\n- [ ] `docs/protocol.md`\n\n## Færdig når\nAlle dokumenter er opdateret og merget til `dev`.",
+      "body": "<!-- key: S4.7 -->\n<!-- due: 2026-12-10 -->\n\n**Ansvarlig:** Frederik (med Andreas, Abdi)\n**Deadline:** tor 10/12\n\n**Bidrager til:** {{DOD10}}\n\n## Mål\nDokumentationen passer til det, vi afleverer.\n\n## Opgaver\n- [ ] Word-filer i `docs/`\n- [ ] `docs/api-contract.md`\n- [ ] `docs/protocol.md`\n\n## Færdig når\nAlle dokumenter er opdateret og merget til `dev`.",
       "managed": "create"
     },
     {
@@ -925,11 +915,10 @@
       ],
       "assignees": [
         "Abdi",
-        "Bjarke",
         "Andreas",
         "Frederik"
       ],
-      "body": "<!-- key: S4.8 -->\n<!-- due: 2026-12-11 -->\n\n**Ansvarlig:** Abdi (med Bjarke, Andreas, Frederik)\n**Deadline:** fre 11/12\n\n**Afhænger af:** {{S4.1}}\n**Bidrager til:** {{DOD10}}\n\n## Mål\nGruppen kan demonstrere spillet og forklare de tekniske valg.\n\n## Opgaver\n- [ ] Demo-plan: hvem viser hvad\n- [ ] Hver person forklarer sit område\n- [ ] Vis Oplà'en over WiFi og USB\n- [ ] Plan B: USB, hvis WiFi i lokalet driller\n- [ ] Prøvekør demoen i Main-ByteBait\n\n## Færdig når\nDemoen er prøvekørt i Main-ByteBait.",
+      "body": "<!-- key: S4.8 -->\n<!-- due: 2026-12-11 -->\n\n**Ansvarlig:** Abdi (med Andreas, Frederik)\n**Deadline:** fre 11/12\n\n**Afhænger af:** {{S4.1}}\n**Bidrager til:** {{DOD10}}\n\n## Mål\nGruppen kan demonstrere spillet og forklare de tekniske valg.\n\n## Opgaver\n- [ ] Demo-plan: hvem viser hvad\n- [ ] Hver person forklarer sit område\n- [ ] Vis Oplà'en over WiFi og USB\n- [ ] Plan B: USB, hvis WiFi i lokalet driller\n- [ ] Prøvekør demoen i Main-ByteBait\n\n## Færdig når\nDemoen er prøvekørt i Main-ByteBait.",
       "managed": "create"
     },
     {
@@ -941,11 +930,10 @@
       ],
       "assignees": [
         "Abdi",
-        "Bjarke",
         "Andreas",
         "Frederik"
       ],
-      "body": "<!-- key: R4 -->\n<!-- due: 2026-12-11 -->\n\n**Ansvarlig:** Abdi (med Bjarke, Andreas, Frederik)\n**Deadline:** fre 11/12\n\n**Afhænger af:** {{S4.1}}, {{S4.2}}, {{S4.3}}, {{S4.4}}, {{S4.5}}, {{S4.6}}, {{S4.7}}, {{S4.8}}\n\n## Releasemål\nProjekt-DoD opfyldt: fejl fra brugertest rettet, spillet balanceret, README og docs færdige, demo klar, v1.0.0 kører i Main-ByteBait.\n\n## Release-DoD\n- [ ] Alle sprint-opgaver i milestonen er lukket eller flyttet med begrundelse\n- [ ] CI er grøn på `dev`, og alle tests består\n- [ ] Releasemålet er demonstreret i Test-ByteBait med den rigtige Oplà (smoke-test)\n- [ ] `dev` er merget til `main` via en release-PR, godkendt af en anden\n- [ ] Main-ByteBait er deployet, og smoke-testen er gentaget der\n- [ ] Ingen hemmeligheder i repoet (WiFi-kode, Neon connection string, nøgler, webhooks)\n- [ ] README og docs er opdateret med det, der er kommet til i sprinten\n- [ ] Tag og GitHub Release er oprettet (workflowet Release gør det ved merge til `main`)\n- [ ] Kendte fejl er oprettet som issues med label `bug`\n- [ ] Sprint-review og retro er skrevet som kommentar i dette issue\n\n## Sådan laves releasen\n1. Gå DoD'en igennem i Test-ByteBait\n2. Åbn en PR fra `dev` til `main` med titlen `Release v1.0.0`\n3. En anden godkender, og PR'en merges\n4. Workflowet **Release** sætter tag, opretter GitHub Release, lukker milestonen og deployer Main-ByteBait\n5. Gentag smoke-testen i Main-ByteBait og skriv retro herunder",
+      "body": "<!-- key: R4 -->\n<!-- due: 2026-12-11 -->\n\n**Ansvarlig:** Abdi (med Andreas, Frederik)\n**Deadline:** fre 11/12\n\n**Afhænger af:** {{S4.1}}, {{S4.2}}, {{S4.3}}, {{S4.4}}, {{S4.5}}, {{S4.6}}, {{S4.7}}, {{S4.8}}\n\n## Releasemål\nProjekt-DoD opfyldt: fejl fra brugertest rettet, spillet balanceret, README og docs færdige, demo klar, v1.0.0 kører i Main-ByteBait.\n\n## Release-DoD\n- [ ] Alle sprint-opgaver i milestonen er lukket eller flyttet med begrundelse\n- [ ] CI er grøn på `dev`, og alle tests består\n- [ ] Releasemålet er demonstreret i Test-ByteBait med den rigtige Oplà (smoke-test)\n- [ ] `dev` er merget til `main` via en release-PR, godkendt af en anden\n- [ ] Main-ByteBait er deployet, og smoke-testen er gentaget der\n- [ ] Ingen hemmeligheder i repoet (WiFi-kode, Neon connection string, nøgler, webhooks)\n- [ ] README og docs er opdateret med det, der er kommet til i sprinten\n- [ ] Tag og GitHub Release er oprettet (workflowet Release gør det ved merge til `main`)\n- [ ] Kendte fejl er oprettet som issues med label `bug`\n- [ ] Sprint-review og retro er skrevet som kommentar i dette issue\n\n## Sådan laves releasen\n1. Gå DoD'en igennem i Test-ByteBait\n2. Åbn en PR fra `dev` til `main` med titlen `Release v1.0.0`\n3. En anden godkender, og PR'en merges\n4. Workflowet **Release** sætter tag, opretter GitHub Release, lukker milestonen og deployer Main-ByteBait\n5. Gentag smoke-testen i Main-ByteBait og skriv retro herunder",
       "managed": "create"
     },
     {

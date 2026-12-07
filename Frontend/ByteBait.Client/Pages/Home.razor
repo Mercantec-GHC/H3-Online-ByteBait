@@ -1,11 +1,67 @@
-@* Confirms that the browser client has started and provides navigation to the game page. *@
+@* The start page: a retro title picture, and the choice between playing level 1 and practising.
+   Level 1 is the only level with the fight so far, and it is always unlocked (S3.2), so it needs no check here.
+   Choosing among all lanes and levels comes with S3.2 (#31). *@
 @page "/"
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject ILogger<Home> Logger
 
 <PageTitle>ByteBait</PageTitle>
 
 <main class="home-page">
-    <h1>ByteBait</h1>
+    <div class="home-content">
+        <h1 class="visually-hidden">ByteBait</h1>
 
-    <p>Frontend foundation is ready.</p>
-    <a href="/game">Open game</a>
+        <div class="title-frame">
+            <canvas @ref="titleCanvas" width="320" height="180" role="img"
+                    aria-label="ByteBait: a fisherman in a red cap and sunglasses casts from a jetty at sunset. Fish swim in the lake, and hooks hang from above.">
+            </canvas>
+        </div>
+
+        <nav class="home-choices" aria-label="Choose how to play">
+            <a class="home-choice home-choice-play" href="/game?levelId=1">
+                <span class="home-choice-title">Play level 1</span>
+                <span>Nordborg Lake. Hook and fight the fish, and every catch counts towards the level.</span>
+            </a>
+            <a class="home-choice" href="/game">
+                <span class="home-choice-title">Practice</span>
+                <span>Try the casting meter and the float. Nothing you hook counts, and there is no fight.</span>
+            </a>
+        </nav>
+    </div>
 </main>
+
+@code {
+    private ElementReference titleCanvas;
+    private IJSObjectReference? module;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/title-scene.js");
+            await module.InvokeVoidAsync("drawTitleScene", titleCanvas);
+        }
+        catch (JSException exception)
+        {
+            // The choices still work without the picture
+            Logger.LogError(exception, "Unable to draw the title picture.");
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (module is not null)
+        {
+            try
+            {
+                await module.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // The page is already gone
+            }
+        }
+    }
+}
