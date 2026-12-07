@@ -1,8 +1,8 @@
 name: Release
 
 # Kører når release-PR'en fra dev merges til main (fredag).
-# 1) CI køres igen  2) version læses fra den aktuelle sprint-milestone, fx "Sprint 1 – Hele kæden (v0.1.0)"
-# 3) tag + GitHub Release med release notes  4) milestone lukkes  5) produktion (Main-ByteBait) deployes.
+# 1) CI køres igen  2) version læses fra PR-titlen ("Release v0.3.5") eller ellers fra sprint-milestonen, fx "Sprint 1 – Hele kæden (v0.1.0)"
+# 3) tag + GitHub Release med release notes  4) milestone lukkes, hvis versionen er dens  5) produktion (Main-ByteBait) deployes.
 # Kræver repository secret DOKPLOY_WEBHOOK_PRO.
 
 on:
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version (fx v0.1.0) – tom = læs fra sprint-milestone'
+        description: 'Version (fx v0.1.0) – tom = læs fra PR-titlen eller sprint-milestonen'
         required: false
 
 permissions:

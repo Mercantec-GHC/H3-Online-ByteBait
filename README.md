@@ -87,7 +87,7 @@ Hver release har et release-issue med den fælles release-DoD. Planen ligger i `
 |----------|--------------|
 | **CI** | Bygger og tester .NET (mod en PostgreSQL-container, aldrig Neon), bygger Docker-imaget og tjekker, at containeren starter, tjekker JavaScript-syntaks og kompilerer Arduino-sketchen. Kører ved PR og push til `dev` |
 | **Deploy test** | Når CI er grøn på `dev`: kalder Dokploy-webhooket `DOKPLOY_WEBHOOK_TEST`, så Test-ByteBait deployes |
-| **Release** | Ved merge til `main`: CI, tag + GitHub Release ud fra sprint-milestonen og lukker milestonen. Kalder derefter `DOKPLOY_WEBHOOK_PRO`, så Main-ByteBait deployes |
+| **Release** | Ved merge til `main`: CI, tag + GitHub Release. Versionen tages fra PR-titlen ("Release v0.3.5") eller ellers fra sprint-milestonen, som så lukkes. Kalder derefter `DOKPLOY_WEBHOOK_PRO`, så Main-ByteBait deployes |
 | **Sync sprint-plan** | Opretter labels, milestones og issues ud fra `.github/issues.json`. Overskriver ikke tekst i eksisterende issues |
 | **Sprint-board** | Opdaterer **📋 Sprint-board** ved ændringer og hver hverdag kl. 07:30 |
 | **PR → issue-status** | En PR med `Closes #12` sætter label `i-gang` på #12 |

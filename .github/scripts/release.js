@@ -1,6 +1,9 @@
 // Opretter fredagens release, når release-PR'en fra dev er merget til main.
-// Versionen tages fra input (workflow_dispatch) eller fra den åbne sprint-milestone
-// med den tidligste deadline, fx "Sprint 1 – Hele kæden (v0.1.0)".
+// Versionen tages i denne rækkefølge fra:
+//   1) input (workflow_dispatch)
+//   2) release-PR'ens titel, fx "Release v0.3.5". GitHub skriver titlen i merge-commitens besked,
+//      så en release midt i en sprint ikke får sprintens version.
+//   3) den åbne sprint-milestone med den tidligste deadline, fx "Sprint 1 – Hele kæden (v0.1.0)".
 // Sætter tag + GitHub Release med autogenererede release notes og lukker milestonen.
 
 module.exports = async ({ github, context, core }) => {
@@ -13,9 +16,11 @@ module.exports = async ({ github, context, core }) => {
     .sort((a, b) => (a.due_on || '').localeCompare(b.due_on || ''))[0];
 
   let version = (process.env.VERSION || '').trim();
+  const fromTitle = (context.payload.head_commit?.message || '').match(/^Release (v\d+\.\d+\.\d+)\s*$/m);
+  if (!version && fromTitle) version = fromTitle[1];
   if (!version && sprint) version = sprint.title.match(/\((v\d+\.\d+\.\d+)\)/)[1];
   if (!/^v\d+\.\d+\.\d+$/.test(version)) {
-    core.warning('Ingen version fundet (hverken input eller åben sprint-milestone med "(vX.Y.Z)"). Ingen release oprettet.');
+    core.warning('Ingen version fundet (hverken input, "Release vX.Y.Z" i PR-titlen eller åben sprint-milestone med "(vX.Y.Z)"). Ingen release oprettet.');
     return;
   }
 
