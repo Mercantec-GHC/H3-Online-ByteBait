@@ -1,10 +1,8 @@
-@* The start page: a retro title picture, and the choice between playing level 1 and practising.
-   Level 1 is the only level with the fight so far, and it is always unlocked (S3.2), so it needs no check here.
-   Choosing among all lanes and levels comes with S3.2 (#31). *@
+@* The public title screen offers practice and mounts a personal fishing spot picker after sign-in. *@
 @page "/"
-@implements IAsyncDisposable
 @inject IJSRuntime JS
 @inject ILogger<Home> Logger
+@inject PlayerAuthenticationStateProvider Authentication
 
 <PageTitle>ByteBait</PageTitle>
 
@@ -18,50 +16,47 @@
             </canvas>
         </div>
 
-        <nav class="home-choices" aria-label="Choose how to play">
-            <a class="home-choice home-choice-play" href="/game?levelId=1">
-                <span class="home-choice-title">Play level 1</span>
-                <span>Nordborg Lake. Hook and fight the fish, and every catch counts towards the level.</span>
-            </a>
-            <a class="home-choice" href="/game">
-                <span class="home-choice-title">Practice</span>
-                <span>Try the casting meter and the float. Nothing you hook counts, and there is no fight.</span>
-            </a>
-        </nav>
+        <AuthorizeView>
+            <Authorized>
+                <FishingSpotPicker @key="context.User" />
+            </Authorized>
+            <Authorizing>
+                <p role="status">Checking your login…</p>
+            </Authorizing>
+            <NotAuthorized>
+                @if (Authentication.CheckFailed)
+                {
+                    <p role="alert">Couldn't check your login.</p>
+                    <button class="home-retry" type="button" @onclick="Authentication.CheckAgain">Try again</button>
+                }
+                else
+                {
+                    <a class="home-choice home-choice-play" href="/login?returnUrl=%2F">Sign in to choose a fishing spot</a>
+                }
+            </NotAuthorized>
+        </AuthorizeView>
+        <a class="home-choice practice" href="/game">
+            <span class="home-choice-title">Practice</span>
+            <span>Try the casting meter and the float. Nothing you hook counts, and there is no fight.</span>
+        </a>
     </div>
 </main>
 
 @code {
     private ElementReference titleCanvas;
-    private IJSObjectReference? module;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
         try
         {
-            module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/title-scene.js");
-            await module.InvokeVoidAsync("drawTitleScene", titleCanvas);
+            await using var title = await JS.InvokeAsync<IJSObjectReference>("import", "./js/title-scene.js");
+            await title.InvokeVoidAsync("drawTitleScene", titleCanvas);
         }
         catch (JSException exception)
         {
             // The choices still work without the picture
             Logger.LogError(exception, "Unable to draw the title picture.");
-        }
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        if (module is not null)
-        {
-            try
-            {
-                await module.DisposeAsync();
-            }
-            catch (JSDisconnectedException)
-            {
-                // The page is already gone
-            }
         }
     }
 }

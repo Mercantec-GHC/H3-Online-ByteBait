@@ -1,0 +1,73 @@
+@* Game keys this component by level ID. Each visit owns its lane request and
+   only mounts the canvas and USB receiver after both unlock checks pass. *@
+@implements IDisposable
+@using ByteBait.Client.Lanes
+@inject LaneClient LaneApi
+
+@if (scene is not null)
+{
+    <FishingSession LevelId="LevelId" Scene="@scene" />
+}
+else if (message is not null)
+{
+    <p role="alert">@message</p>
+    @if (canRetry)
+    {
+        <div class="meter-controls">
+            <button type="button" @onclick="RetryAsync">Try again</button>
+        </div>
+    }
+}
+else
+{
+    <p role="status">Loading level…</p>
+}
+
+@code {
+    [Parameter, EditorRequired] public int LevelId { get; set; }
+    private readonly CancellationTokenSource lifetime = new();
+    private string? scene;
+    private string? message;
+    private bool canRetry;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+    private Task RetryAsync() => canRetry ? LoadAsync() : Task.CompletedTask;
+
+    private async Task LoadAsync()
+    {
+        message = null;
+        canRetry = false;
+        try
+        {
+            var lanes = await LaneApi.GetAsync(lifetime.Token);
+            if (lifetime.IsCancellationRequested) return;
+            foreach (var lane in lanes)
+            {
+                var level = lane.Levels.Find(candidate => candidate.Id == LevelId);
+                if (level is null) continue;
+                if (lane.Unlocked && level.Unlocked)
+                {
+                    scene = lane.SceneKey;
+                }
+                else
+                {
+                    message = "This level is locked.";
+                }
+                return;
+            }
+            message = "Level not found.";
+        }
+        catch (Exception ex) when (ApiError.IsConnectionError(ex))
+        {
+            if (lifetime.IsCancellationRequested) return;
+            message = "Unable to load the level.";
+            canRetry = true;
+        }
+    }
+
+    public void Dispose()
+    {
+        lifetime.Cancel();
+        lifetime.Dispose();
+    }
+}

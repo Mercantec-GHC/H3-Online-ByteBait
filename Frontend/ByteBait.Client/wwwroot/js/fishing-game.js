@@ -6,23 +6,26 @@ import * as meter from "./timing-meter.js";
 import { createFloatRun } from "./float-run.js";
 import { createFightRun } from "./fight-run.js";
 import { drawNordborgScene } from "./nordborg-scene.js";
+import { fishingScenes } from "./fishing-scenes.js";
 
 // The Oplà accepts hook and fight gestures for 60 seconds after a throw.
 const motionWindowMs = 60000;
 
 // The meter, float and fight each restore this artwork before drawing a signal.
-function createNordborgBackdrop(canvas) {
+function createBackdrop(canvas, scene) {
+    const paint = fishingScenes.get(scene);
+    if (!paint) return null;
     const backdrop = document.createElement("canvas");
     backdrop.width = canvas.width;
     backdrop.height = canvas.height;
     const context = backdrop.getContext("2d");
-    if (!context) throw new Error("Unable to draw the Nordborg scene.");
-    drawNordborgScene(context);
+    if (!context) throw new Error("Unable to draw the fishing scene.");
+    paint(context);
     return backdrop;
 }
 
 export function createFishingGame(canvas, receiver, scene = "plain") {
-    const backdrop = scene === "nordborg" ? createNordborgBackdrop(canvas) : null;
+    const backdrop = createBackdrop(canvas, scene);
     const drawBackground = backdrop ? context => context.drawImage(backdrop, 0, 0) : undefined;
     meter.initialize(canvas, backdrop);
     let phase = "ready";

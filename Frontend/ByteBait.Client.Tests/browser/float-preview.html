@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Float preview | ByteBait</title>
+    <link rel="icon" type="image/png" href="../../ByteBait.Client/wwwroot/icon-192.png">
     <style>
         :root { color-scheme: dark; font-family: ui-monospace, Consolas, monospace; }
         * { box-sizing: border-box; }
@@ -15,15 +16,16 @@
             display: block; width: 100%; height: auto; image-rendering: pixelated;
             background: #30696f; border: 2px solid #8ec99b;
         }
-        .controls { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0 0; }
-        button {
+        .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 18px 0 0; }
+        .scene-picker { display: inline-flex; align-items: center; gap: 8px; }
+        button, select {
             min-height: 44px; padding: 8px 16px; font: inherit; font-weight: bold;
             color: #f3edd0; background: #182e37; border: 2px solid #8ec99b; cursor: pointer;
         }
         #cast { background: #a8d9af; color: #102624; }
         button:enabled:hover { filter: brightness(1.14); }
         button:disabled { opacity: 0.5; cursor: default; }
-        button:focus-visible { outline: 3px solid #f3edd0; outline-offset: 3px; }
+        :is(button, select):focus-visible { outline: 3px solid #f3edd0; outline-offset: 3px; }
         #status { color: #c2d6ce; }
     </style>
 </head>
@@ -35,6 +37,14 @@
             Your browser does not support the float canvas.
         </canvas>
         <div class="controls">
+            <label class="scene-picker">Scene
+                <select id="scene-picker" disabled>
+                    <option value="nordborg">Nordborg Sø</option>
+                    <option value="silkeborg">Gudenåen (Silkeborg)</option>
+                    <option value="ringkobing">Ringkøbing Havn</option>
+                    <option value="vejle">Open sea off Vejle</option>
+                </select>
+            </label>
             <button type="button" id="cast" disabled>Simulate cast</button>
             <button type="button" id="hook" disabled>Simulate hook</button>
         </div>

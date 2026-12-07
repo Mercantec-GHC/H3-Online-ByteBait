@@ -1,4 +1,4 @@
-// The JSON the client reads and writes for accounts, the admin panel, the hub, the aquarium and the Oplà on WiFi.
+// JSON exchanged by the browser client, including the player's lanes and levels.
 // Generated at build time, so it still works in the trimmed WebAssembly client.
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -6,6 +6,7 @@ using ByteBait.Client.Accounts;
 using ByteBait.Client.Admin;
 using ByteBait.Client.Aquarium;
 using ByteBait.Client.Hub;
+using ByteBait.Client.Lanes;
 using ByteBait.Client.Opla;
 
 namespace ByteBait.Client.Api;
@@ -23,6 +24,7 @@ internal sealed record AntiforgeryTokenResponse(string Token);
 [JsonSerializable(typeof(List<Species>))]
 [JsonSerializable(typeof(Species))]
 [JsonSerializable(typeof(List<AdminLane>))]
+[JsonSerializable(typeof(List<PlayerLane>))]
 [JsonSerializable(typeof(SpeciesForm))]
 [JsonSerializable(typeof(HubState))]
 [JsonSerializable(typeof(SellRequest))]

@@ -22,15 +22,34 @@ Open <http://localhost:5173>. The development server does not open a browser aut
 Local development uses HTTP on localhost, so no development certificate is needed.
 Stop the server with `Ctrl+C`.
 
-The foundation page at `/` displays **ByteBait** and **Frontend foundation is ready.**
-Choose **Open game** to navigate to `/game`.
+The home page offers **Sign in to choose a fishing spot** and **Practice**. Signing in
+from the spot link returns the player to the home page. Practice opens `/game` on Nordborg Sø.
 
 `/game` needs a signed-in player (#77), and the standalone client has no API to sign in
 against, so it shows **Couldn't check your login**. To play, run the API with a local PostgreSQL
-database and the `https` profile, open <https://localhost:7172>, choose **Create account**
-and then **Open game**. The [browser tests](#cast-saving-tests-in-chrome) still use the
-standalone client: they answer `GET /api/account/me` themselves. See the
+database and the `https` profile, open <https://localhost:7172> and sign in or create
+an account on that instance. Choose **Nordborg Sø → Play level 1** for a level where
+catches count, or **Practice** to try the meter. The [browser tests](#cast-saving-tests-in-chrome) can use the
+standalone client with controlled account, lane and cast responses. See the
 [backend setup](../Backend/README.md).
+
+## Choosing a fishing spot
+
+After sign-in, the home page reads `GET /api/lanes` and shows one card per spot.
+New players can open Nordborg Sø and see the other three marked **Locked**. Click
+an available card or press Tab and Enter. **Play level 2**, for example, opens the
+first unfinished, unlocked level using its ID from the server. **Replay level 1**
+opens the first unlocked level of a completed spot. An open spot with no playable
+level shows **Unavailable**. The game checks access again when the level opens.
+
+After a hook or fight, **Cast again** starts the meter on the same level. To change
+spots, choose **Back to home** next to **Casting meter**. The cards reload your
+current progress. Pick an unlocked card, then start the meter and choose **Connect USB**
+again on the new game page. If the lane lookup fails, choose
+**Try again**. If the login expires, sign in again to see the account’s spots.
+The [lane API contract](../docs/api-contract.md) describes the unlock and completion fields.
+
+![A new player's fishing spots with Nordborg Sø available and the other three locked](../docs/screenshots/fishing-spots.png)
 
 ## Accounts
 
@@ -100,10 +119,19 @@ saving casts work without clicking the notice (S2.15).
 
 ## Casting meter
 
-Practice (`/game`) and both Nordborg levels (`/game?levelId=1` and `/game?levelId=2`) show
-the casting meter over Nordborg Sø, with the castle on the far bank and the rod in the player's hands.
-Other levels use the plain meter background. The scene is visible before sign-in or USB connection.
-The client draws the lake and rod once per visit and reuses that image behind both the needle and the float.
+After sign-in, practice (`/game`) opens on Nordborg Sø without requesting the player's lanes.
+A direct level link looks up its `levelId` in `GET /api/lanes`. The parent lane's number selects
+the view. With the seed data, levels 1 and 2 overlook Nordborg Sø and levels 3 and 4 overlook
+the Gudenå upstream of Resenbro. Levels 5 and 6 look across Ringkøbing Havn towards
+the fishing sheds at Fiskerstræde. Levels 7 and 8 face open water at the mouth of Vejle Fjord,
+with Trelde Næs at the right-hand edge of the horizon.
+The game draws each illustrated scene once per visit and reuses it behind the needle and float.
+
+For example, open `/game?levelId=3`, `/game?levelId=5` or `/game?levelId=7` with a player who has unlocked that level.
+While the lookup is pending, the page shows **Loading level…**. A locked lane or level shows
+**This level is locked.** An unknown ID shows **Level not found.** Both provide **Back to home**.
+If the lookup fails, choose **Try again**. An expired login returns you to the same level link
+after sign-in. The meter and **Connect USB** become available when the open level is ready.
 
 | Before the cast | Waiting for a bite |
 | --- | --- |
@@ -116,7 +144,8 @@ The meter waits for manual start even with reduced motion enabled. Switching tab
 a running needle until the game is visible again. Returning to the game after leaving the
 page opens a fresh meter.
 
-`Pages/Game.razor` reads the level from the link. Its `FishingSession` component owns
+`Pages/Game.razor` reads the level from the link. For a numbered level, `LevelFishingSession`
+checks the player's access before opening the game. `FishingSession` owns
 the keyboard-accessible controls and status for that visit. On first render the component
 creates a game with `wwwroot/js/fishing-game.js`. The game hands the same canvas to
 `timing-meter.js` during casting and to `float-run.js` while waiting for a fish. JavaScript uses differences
@@ -245,8 +274,8 @@ See the [Sprint 1 API contract](../docs/api-contract.md#gem-et-kast).
 ### Hooking a fish on /game
 
 On a scored throw the arc disappears and the float rests on the surface while the token and cast requests are pending.
-In practice and on levels 1 and 2, the castle, hands and rod stay in place through both nibbles,
-the bite and the return to the meter. Other levels show the float on the standard water background.
+On the illustrated lanes, the scenery, hands and rod stay in place through both nibbles,
+the bite and the return to the meter.
 USB latency probes continue during the requests.
 In practice mode a 201 starts the fishing clock when the page is visible. For a level cast,
 the receipt must also contain the fish for that level. Only one cast owns the canvas.
@@ -265,8 +294,8 @@ times on the visible fishing clock. Each new phase starts at its listed time.
 | 6,400 ms | Bite ends | Fish escaped if still unresolved |
 
 Open `/game` for **Practice mode**. It omits `levelId` from the POST and allows the full
-hook sequence for a signed-in player. Open `/game?levelId=<id>` with a positive ID
-from the game database for a level cast. The client includes that `levelId` alongside
+hook sequence for a signed-in player. Open `/game?levelId=<id>` with the ID of an
+unlocked level for a level cast. The client includes that `levelId` alongside
 `zone`, `strength` and `castAt`. Changing level or switching to practice ends the current
 attempt and releases USB. Use **Connect USB** on the new screen.
 
@@ -440,14 +469,14 @@ The [issue #7 frontend README](https://github.com/Mercantec-GHC/H3-Online-ByteBa
 
 1. Start the API with the `https` profile (`dotnet run --project Backend/ByteBait.Api --launch-profile https`,
    see the [backend setup](../Backend/README.md)) and open <https://localhost:7172>. Choose **Create account**,
-   then **Open game**. The standalone client on port 5173 can't sign in, so it never reaches **Connect USB**.
+   then **Practice**. The standalone client on port 5173 can't sign in, so it never reaches **Connect USB**.
 2. Set the viewport to 1280 CSS pixels wide, then 390. At each width check that the complete
    upper semicircle fits inside the frame, with green at the top, red at both ends and no
    horizontal page scrolling. The black needle should be still at the left endpoint.
 3. Use the keyboard to activate **Start meter**, then **Pause meter** on the return sweep.
    Check that the needle stays still and **Resume meter** continues toward the left.
    Switch tabs while running and while paused. Only the running meter should resume.
-4. Choose **Back to home** while running, return via **Open game**, and reload. Confirm
+4. Choose **Back to home** while running, return via **Practice**, and reload. Confirm
    a fresh, still meter on each visit. Enable reduced motion in the browser, reload and
    check that manual start and pause still work. Check the browser console for errors.
 5. To check the error state, block the served `fishing-game.js` request in
@@ -482,9 +511,23 @@ py -m http.server 5174 --bind 127.0.0.1 --directory Frontend
 ```
 
 Open the [local float preview](http://127.0.0.1:5174/ByteBait.Client.Tests/browser/float-preview.html) in Chrome.
-Its pixel-art background looks across Nordborg Sø towards the castle, using the
-[view from Nordborg Søpark](https://www.visitsonderjylland.dk/turist/planlaeg-din-ferie/nordborg-soepark-gdk1148124) as a reference.
-Two hands hold a cork-handled spinning rod to the right of the float throughout the cast.
+Use **Scene** to switch fishing spots. The preview opens at Nordborg Sø with a
+[view of the castle from Nordborg Søpark](https://www.visitsonderjylland.dk/turist/planlaeg-din-ferie/nordborg-soepark-gdk1148124).
+Choose **Gudenåen (Silkeborg)** to look along the river upstream of Resenbro. Its reed banks
+and long submerged leaves are based on [Silkeborg Municipality’s field photos, pages 12–13](https://www.gudenaakomiteen.dk/media/18546/orbicon-notat6_juli-10.pdf#page=12).
+Choose **Ringkøbing Havn** for the red timber sheds and a moored dinghy by the jetty.
+The sheds are based on the [fishing huts at Fiskerstræde](https://www.visitringkoebing.dk/turist-info/historiske-bygninger/indianerlandsbyen).
+Choose **Open sea off Vejle** to see a long sea horizon, distant wave crests and the wooded tip of
+[Trelde Næs](https://www.visitdenmark.dk/danmark/explore/trelde-naes-gdk608923).
+Changing scenes ends the current cast and shows open water, ready for another cast.
+The scenes share the same cork-handled rod, hands and float signals.
+
+![Red and white float between the reed banks of the Gudenå upstream of Resenbro](../docs/screenshots/silkeborg-float.png)
+
+![Float off the jetty facing the fishing sheds at Ringkøbing Havn](../docs/screenshots/ringkobing-float.png)
+
+![Float on the open sea off Vejle with the wooded cliffs of Trelde Næs on the right](../docs/screenshots/vejle-float.png)
+
 This test page runs the game's hook rules and canvas renderer with simulated input. It runs independently
 of the Blazor host, API and USB controller. Stop the local server with Ctrl+C.
 
@@ -518,10 +561,21 @@ suite with Chrome installed. Its Playwright dependency is local to the browser t
 ```powershell
 npm install --prefix Frontend/ByteBait.Client.Tests/browser --no-save --package-lock=false playwright-core@1.63.0
 node --test Frontend/ByteBait.Client.Tests/browser/cast-saving.test.cjs
+node --test Frontend/ByteBait.Client.Tests/browser/fishing-spots.test.cjs
 ```
 
-The tests check the meter backdrop in practice and on levels 1, 2 and 3, including
-navigation between levels. Canvas pixels show where the needle stops and resumes.
+The home page tests use controlled progress for a new and an experienced player.
+They open the cards with a mouse and keyboard, compare the thumbnails to the game
+scenes and cover retry, sign-in, sign-out and late responses during navigation.
+One cast test follows the visible links from home to Ringkøbing Havn, through both
+nibbles, the bite and **Cast again**, then back home to Gudenåen. It checks that the
+new USB session starts at zero throws and that each throw posts its own level ID once.
+
+The scene tests open both levels on each of the Silkeborg, Ringkøbing and Vejle lanes and repeat casts with different
+level IDs supplied by the mocked API. They check the scenery behind the meter and float, access to
+locked and unknown levels, retry after a failed lookup, return from login and navigation
+during a pending lookup. They also check practice, both Nordborg levels and a switch
+from the harbour to the river during a bite. Canvas pixels show where the needle stops and resumes.
 During a cast the tests also read the float, rings and scenery from the canvas, including
 while the HTTP response is pending and when the meter returns after a loss or **Cast again**.
 Cast tests drive the real game with simulated serial messages and controlled HTTP
