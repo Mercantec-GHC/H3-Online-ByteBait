@@ -1,0 +1,158 @@
+/* The hub as a harbour fish market, in the game's retro look: dark night, monospace and pixel frames.
+   Selling and buying are two stalls, each with a striped awning like the stalls in the picture. */
+.hub-page {
+    box-sizing: border-box;
+    max-width: none;
+    min-height: 100dvh;
+    padding: clamp(1rem, 3vw, 2rem);
+    background: #0b1722;
+    color: #f3edd0;
+    font-family: ui-monospace, Consolas, monospace;
+    line-height: 1.5;
+}
+
+.hub-content {
+    max-width: 960px;
+    margin-inline: auto;
+}
+
+.hub-content h1 {
+    margin: 0 0 0.75rem;
+    font-size: clamp(1.6rem, 4vw, 2.4rem);
+    letter-spacing: 0.06em;
+    color: #ffd23f;
+}
+
+.market-frame {
+    border: 2px solid #8ec99b;
+    background: #7ec8e3;
+    margin-bottom: 1.25rem;
+}
+
+.market-frame canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    image-rendering: pixelated;
+}
+
+/* The money as a painted wooden sign */
+.hub-money {
+    display: inline-block;
+    margin: 0 0 1rem;
+    padding: 0.3rem 0.9rem;
+    border: 2px solid #1a1423;
+    background: #8a5a33;
+    color: #fff3b0;
+    font-size: 1.25rem;
+    box-shadow: 4px 4px 0 #050b11;
+}
+
+/* A stall: a striped awning on top of a wooden counter */
+.stall {
+    margin: 0 0 1.75rem;
+    border: 2px solid #1a1423;
+    background: #2b2018;
+    box-shadow: 4px 4px 0 #050b11;
+}
+
+.stall h2 {
+    margin: 0;
+    padding: 0.6rem 1rem 1.1rem;
+    color: #1a1423;
+    font-size: clamp(1.2rem, 3vw, 1.5rem);
+    letter-spacing: 0.06em;
+    /* Wide stripes with a scalloped edge drawn by the second background */
+    background:
+        radial-gradient(circle at 12px 0, transparent 7px, #2b2018 8px) bottom left / 24px 8px repeat-x,
+        repeating-linear-gradient(90deg, var(--awning) 0 24px, #f5f1e6 24px 48px);
+}
+
+.stall h2 {
+    text-shadow: 1px 1px 0 #f5f1e6, -1px -1px 0 #f5f1e6, 1px -1px 0 #f5f1e6, -1px 1px 0 #f5f1e6;
+}
+
+.stall-fish {
+    --awning: #e63946;
+}
+
+.stall-shop {
+    --awning: #3fae5a;
+}
+
+.stall > :not(h2) {
+    margin-inline: 1rem;
+}
+
+.stall > :last-child {
+    margin-bottom: 1rem;
+}
+
+.stall-intro {
+    color: #c9b8a0;
+}
+
+.hub-content ::deep table {
+    border-collapse: collapse;
+    width: 100%;
+}
+
+.hub-content ::deep th,
+.hub-content ::deep td {
+    border-bottom: 1px solid #4a3a2c;
+    padding: 0.35rem 0.6rem;
+    text-align: left;
+    white-space: nowrap;
+}
+
+.hub-content ::deep thead th {
+    color: #ffd23f;
+}
+
+.hub-content button,
+.hub-back {
+    padding: 0.5rem 1rem;
+    border: 2px solid #8ec99b;
+    background: #112b37;
+    color: #f3edd0;
+    font: inherit;
+    cursor: pointer;
+    box-shadow: 3px 3px 0 #050b11;
+}
+
+.hub-content button:hover:enabled,
+.hub-back:hover {
+    background: #1c3c44;
+}
+
+.hub-content button:active:enabled {
+    transform: translate(2px, 2px);
+    box-shadow: 1px 1px 0 #050b11;
+}
+
+.hub-content button:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.hub-back {
+    display: inline-block;
+    text-decoration: none;
+}
+
+.hub-content :focus-visible {
+    outline: 3px solid #f3edd0;
+    outline-offset: 3px;
+}
+
+/* The page's error colour from app.css is too dark on the night background */
+.hub-content ::deep .account-error {
+    color: #ff8a80;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .hub-content button:active:enabled {
+        transform: none;
+    }
+}
