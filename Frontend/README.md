@@ -55,7 +55,7 @@ spots, choose **Back to home** next to **Casting meter**. The cards reload your
 current progress. Pick an unlocked level, then start the meter and choose **Connect USB**
 again on the new game page. If the lane lookup fails, choose
 **Try again**. If the login expires, sign in again to see the account’s spots.
-The [lane API contract](../docs/api-contract.md) describes the unlock and completion fields.
+The [lane API contract](../docs/api-contract.md#baner-og-niveauer-s32--backend-lavet) describes the unlock and completion fields.
 
 ![Nordborg Sø offers Replay level 1 at 5/5 fish and Play level 2 at 2/5. Both levels at each of the other three spots are locked.](../docs/screenshots/fishing-spots.png)
 
@@ -446,6 +446,12 @@ server receipts for a win and a loss.
    `POST /api/catches` returns `201` and **Catch result saved.** appears. Only the win
    should increase level progress.
 
+### Physical level unlock check
+
+In the local USB playtest for #31, Andreas used a physical Oplà to land the fifth
+fish on Nordborg Sø level 2. The picker showed 5/5 and offered **Play level 1**
+on Gudenåen. Opening it showed the river scene and **Level progress: 0 / 7**.
+
 ## Build and test
 
 Run from the repository root:
@@ -613,9 +619,16 @@ The fight feedback tests inspect every LED and buzzer line. They stall the USB w
 through a win or loss and an immediate recast, then disconnect and reconnect with a
 result still waiting in a separate run.
 To run the real API cases, point the API at a dedicated local PostgreSQL test database
-with the current migrations and seed data. Start its HTTPS profile and set
-`BYTEBAIT_TEST_CAST_DATABASE=1` and `BYTEBAIT_TEST_LEVEL_ID=1` in the test process.
-Run the browser suite above. It opens the API-hosted game at `https://localhost:7172`
+with the current migrations and seed data. Start its HTTPS profile, then run these
+commands in a separate PowerShell window from the repository root.
+
+```powershell
+$env:BYTEBAIT_TEST_CAST_DATABASE = '1'
+$env:BYTEBAIT_TEST_LEVEL_ID = '1'
+node --test --test-name-pattern "the API rejects|real API|real level endpoint" Frontend/ByteBait.Client.Tests/browser/cast-saving.test.cjs
+```
+
+Chrome opens the API-hosted game at `https://localhost:7172`
 (override the port with `BYTEBAIT_TEST_PORT`). The tests create temporary players via
 `/api/account/register`. Registration signs the player in using the same cookie jar as
 the game. Chrome checks anonymous and stale-token rejections, one POST per scored

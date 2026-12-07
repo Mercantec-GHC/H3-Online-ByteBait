@@ -269,7 +269,7 @@ Ugyldige værdier giver `400` med fejl på feltet (`errors.rightSideG` osv.).
 > - En bane åbner, når banen med nummeret lige før er klaret (begge niveauer).
 > - `POST /api/levels/{levelId}/start` og `POST /api/casts` med `levelId` på et låst niveau giver `409` med `title: "Level is locked"`. Et øvekast uden `levelId` virker altid.
 >
-> Fremskridtet gemmes ikke, men tælles fra spillerens fangede fisk (se [datamodellen](data-model.md)). Hæver admin kravet på et klaret niveau, kan det næste niveau derfor blive låst igen.
+> Backend gemmer kast og fangstresultater. For hvert niveau tæller serveren spillerens fangster med resultatet `caught` og sammenholder antallet med niveauets aktuelle `requiredFish`. Hvis admin hæver kravet på et gennemført niveau, kan det næste niveau derfor blive låst igen. [Standardkrav pr. niveau](data-model.md#startdata)
 
 `GET /api/lanes` kræver login. Svaret er banerne sorteret efter nummer, med spillerens fremskridt på hvert niveau:
 
@@ -391,13 +391,9 @@ Serveren regner effekterne ud fra vejret, så spillet og valget af fisk altid er
 > **BESLUTNING fra Bjarke (@Bmantaz) i S3.4 (#33).** Påvirker S2.4 og S2.5 (krogning og fight) og S3.3 (vis vejr, Andreas @Zikka1987).
 > "Regn giver flere bid" betyder, at fisken bider hurtigere. Et kast giver stadig altid en fisk. Grænserne for blæst, regn og storm står i tabellen ovenfor og i `WeatherEffects` i backend.
 
-<!-- FORSLAG | af: @Bmantaz | berører: S3.2 (#31) | ejer: @Zikka1987, @Bmantaz | status: ikke besluttet -->
-> [!WARNING]
-> **FORSLAG fra Bjarke (@Bmantaz) – ikke besluttet.**
-> Berører S3.2 (#31, delt med Andreas @Zikka1987).
-> Fremskridt og oplåsning af baner gemmes i backend og hentes via `GET /api/lanes`.
-
 ### Spil: niveau, kast og fangst (S2.7 og S2.8 – lavet)
+
+Spillet henter spillerens fangsttal og åbne niveauer med `GET /api/lanes`. [Beslutningen om bane- og niveauoplåsning](#baner-og-niveauer-s32--backend-lavet)
 
 <!-- BESLUTNING | af: @Bmantaz | berører: S2.4 (#20), S2.5 (#21) | ejer af beslutningen: @Bmantaz (S2.7, #23) -->
 > [!NOTE]
