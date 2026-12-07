@@ -1,4 +1,6 @@
-@* Confirms that the browser client has started and provides navigation to the game page. *@
+@* The start page: play the real game on lane 1, or practise casting without it counting.
+   Level 1 is the only level with the fight so far, and it is always unlocked (S3.2), so it needs no check here.
+   Choosing among all lanes and levels comes with S3.2 (#31). *@
 @page "/"
 
 <PageTitle>ByteBait</PageTitle>
@@ -6,6 +8,14 @@
 <main class="home-page">
     <h1>ByteBait</h1>
 
-    <p>Frontend foundation is ready.</p>
-    <a href="/game">Open game</a>
+    <nav class="home-choices" aria-label="Choose how to play">
+        <div>
+            <a href="/game?levelId=1">Play level 1</a>
+            <p>Nordborg Lake. Hook and fight the fish, and every catch counts towards the level.</p>
+        </div>
+        <div>
+            <a href="/game">Practice</a>
+            <p>Try the casting meter and the float. Nothing you hook counts, and there is no fight.</p>
+        </div>
+    </nav>
 </main>
