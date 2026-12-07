@@ -17,10 +17,15 @@
         {
             <p role="alert">Invalid level link. Open a level with a positive numeric ID.</p>
         }
+        else if (levelId is int id)
+        {
+            <p>Level @id</p>
+            <LevelFishingSession @key="id" LevelId="id" />
+        }
         else
         {
-            <p>@(levelId is null ? "Practice mode" : $"Level {levelId}")</p>
-            <FishingSession @key="levelId" LevelId="levelId" />
+            <p>Practice mode</p>
+            <FishingSession Scene="nordborg" />
         }
 
         <OplaWifiToken />
