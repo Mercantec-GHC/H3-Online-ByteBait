@@ -218,12 +218,13 @@ test("fight instructions follow the model at phase boundaries even at the same d
     const browser = createBrowser(t);
     const changes = [];
     const run = createFightRun(browser.canvas, 0, 60000, true, (result, distance, cue) => changes.push([result, distance, cue]), () => {});
-    for (const [ms, message] of [
-        [0, "Pull right and lift."],
-        [5000, "Get ready to pull left."],
-        [7500, "Pull left and lift."],
-        [12500, "Fish about to flee. Get ready to hold still."],
-        [15000, "Hold the rod still."],
+    // No pulls, so each swim that ends lets the fish pull away (50 → 60 → 70)
+    for (const [ms, distance, message] of [
+        [0, 50, "Pull right."],
+        [5000, 60, "Get ready to pull left."],
+        [7500, 60, "Pull left."],
+        [12500, 70, "Fish about to flee. Get ready to hold still."],
+        [15000, 70, "Hold the rod still."],
     ]) {
         if (ms > 0) {
             const beforeBoundary = changes.length;
@@ -231,7 +232,7 @@ test("fight instructions follow the model at phase boundaries even at the same d
             assert.equal(changes.length, beforeBoundary);
         }
         browser.runFrame(ms);
-        assert.deepEqual(changes.at(-1), [null, 50, message]);
+        assert.deepEqual(changes.at(-1), [null, distance, message]);
         browser.runFrame(ms + 100);
     }
     run.input({ type: "hold", holding: false }, 15499);
@@ -241,11 +242,11 @@ test("fight instructions follow the model at phase boundaries even at the same d
     browser.runFrame(16099);
     assert.equal(changes.length, 5);
     browser.runFrame(16100);
-    assert.deepEqual(changes.at(-1), [null, 50, "Yank now!"]);
+    assert.deepEqual(changes.at(-1), [null, 70, "Yank now!"]);
     run.input({ type: "yank" }, 16100);
     browser.runFrame(21100);
     assert.deepEqual(changes.slice(-2), [
-        [null, 40, "Pull left and lift."], [null, 40, "Get ready to pull right."],
+        [null, 60, "Pull left."], [null, 70, "Get ready to pull right."],
     ]);
     run.dispose();
 });
@@ -260,16 +261,16 @@ test("fight frames report changes and stop at the rod deadline across a hidden t
     run.input(pull, 6000);
     browser.runFrame(30000);
     browser.setHidden(false);
-    assert.deepEqual(changes, [[null, 50, "Pull right and lift."]]);
+    assert.deepEqual(changes, [[null, 50, "Pull right."]]);
     run.input(pull, 30100);
     browser.runFrame(30150);
-    assert.deepEqual(changes.slice(1), [[null, 40, "Pull right and lift."]]);
+    assert.deepEqual(changes.slice(1), [[null, 40, "Pull right."]]);
 
     browser.setHidden(true);
     browser.runFrame(60000);
     browser.setHidden(false);
     run.input(pull, 60100);
-    assert.deepEqual(changes.slice(1), [[null, 40, "Pull right and lift."], ["expired", 40, null]]);
+    assert.deepEqual(changes.slice(1), [[null, 40, "Pull right."], ["lost", 40, null]]);
     assert.equal(browser.frames.size, 0);
     assert.equal(browser.visibilityListeners.size, 0);
 });
@@ -341,7 +342,7 @@ test("blue follows the visible yank window exactly and release alone keeps it li
     browser.runFrame(24100); // The 100 ms spent hidden did not consume the 3.5-second window.
     await settleCallbacks();
     assert.deepEqual(ledLines(usb), ["LED:RED\n", "LED:OFF\n", "LED:BLUE\n", "LED:OFF\n", "LED:BLUE\n", "LED:OFF\n"]);
-    assert.equal(changes.at(-1).at(-2), "Pull left and lift.");
+    assert.equal(changes.at(-1).at(-2), "Pull left.");
 });
 
 test("a stalled zone writer drops both a pre-throw color and blue at the deadline before another frame", async t => {
@@ -383,7 +384,7 @@ test("a new throw drops red and yellow still waiting after a catch, but keeps th
     assert.deepEqual(ledLines(usb), ["LED:RED\n", "LED:OFF\n", "LED:GREEN\n", "LED:OFF\n"]);
 });
 
-test("resuming at the rod deadline clears the yank signal without a loss or a second blue", t => {
+test("resuming at the rod deadline ends the fight as lost once, without a second blue", t => {
     // This checks the game deadline independently of the port's 15-second heartbeat.
     const browser = createBrowser(t);
     const game = createFishingGame(browser.canvas, { async invokeMethodAsync() {} });
@@ -401,9 +402,10 @@ test("resuming at the rod deadline clears the yank signal without a loss or a se
     assert.equal(colors.at(-1), "off");
     browser.setTime(60000);
     browser.setHidden(false);
-    assert.equal(colors.at(-1), "red");
+    // The rod sends no more gestures after its deadline, so the fish got away: the loss is reported and saved
+    assert.equal(colors.at(-1), "off");
     assert.equal(colors.filter(color => color === "blue").length, 1);
-    assert.deepEqual(results, []);
+    assert.deepEqual(results, ["lost"]);
     unsubscribe();
     game.dispose();
 });

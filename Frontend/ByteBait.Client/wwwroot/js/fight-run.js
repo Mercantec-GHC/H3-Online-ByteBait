@@ -67,7 +67,8 @@ export function createFightRun(canvas, hookedAtMs, deadlineMs, holding, onChange
         if (!canvas.isConnected) return dispose();
         if (atMs >= deadlineMs) {
             dispose();
-            onChange("expired", fight.distance, null);
+            // The rod stops sending gestures at its deadline, so an unfinished fight ends with the fish getting away
+            onChange("lost", fight.distance, null);
             return;
         }
         // HOLD is edge-triggered. Remember changes during a pause at its frozen time.

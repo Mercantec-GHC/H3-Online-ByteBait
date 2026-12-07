@@ -14,6 +14,7 @@ function isSideDirection(direction) {
 /**
  * Starts an independent fight with the fish swimming left or right.
  * The cast's fightStrength scales the distance the fish gains on a wrong pull or missed deadline.
+ * A swim phase that ends without a correct pull also counts as a missed deadline: the fish pulls away.
  * It defaults to neutral strength and must be a finite positive number.
  * update(elapsedMs) and applyInput(event, elapsedMs) return the outcome once,
  * on the call that ends the fight. Both take milliseconds since fight start.
@@ -36,9 +37,12 @@ export function createFightAttempt(fishDirection, fightStrength = 1) {
     let phaseEndsAtMs = timing.swimMs;
     let lastElapsedMs = 0;
     let heldSinceMs = null;
+    // A correct pull in the current swim phase. Without one, the fish pulls away when the phase ends.
+    let reeledThisSwim = false;
 
     function enterPhase(name, startMs, durationMs) {
         phase = name;
+        if (name === "swimming") reeledThisSwim = false;
         phaseStartedAtMs = startMs;
         phaseEndsAtMs = startMs + durationMs;
     }
@@ -58,9 +62,12 @@ export function createFightAttempt(fishDirection, fightStrength = 1) {
 
     function endPhase(atMs) {
         switch (phase) {
-            case "swimming":
+            case "swimming": {
+                const missed = !reeledThisSwim;
                 enterPhase(nextWarning, atMs, timing.warningMs);
+                if (missed) changeDistance(fishPullDistance);
                 break;
+            }
             case "turnWarning":
                 fishDirection = opposite(fishDirection);
                 nextWarning = "fleeWarning";
@@ -115,7 +122,9 @@ export function createFightAttempt(fishDirection, fightStrength = 1) {
         if (phase !== "swimming" || event?.type !== "tilt" || !isSideDirection(event.direction)) {
             return null;
         }
-        return changeDistance(event.direction === fishDirection ? fishPullDistance : -distanceRules.step);
+        if (event.direction === fishDirection) return changeDistance(fishPullDistance);
+        reeledThisSwim = true;
+        return changeDistance(-distanceRules.step);
     }
 
     return {
