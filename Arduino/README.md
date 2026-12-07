@@ -52,7 +52,7 @@ Brug spillets `bytebait.ino` med bevægelsesgenkendelsen fra [PR #110](https://g
 
 ## Sidetræk i kampen på niveau 1
 
-Ved **Pull right and lift** fører spilleren hele Oplà’en mod højre med et lille løft. Ved **Pull left and lift** spejles bevægelsen. Ét korrekt træk under svømning sænker afstanden med 10. På niveau 1 starter afstanden på 50. [Spil niveau 1 lokalt](https://localhost:7172/game?levelId=1)
+Ved **Pull right** fører spilleren hele Oplà’en mod højre. Ved **Pull left** spejles bevægelsen. Ét korrekt træk under svømning sænker afstanden med 10. Slutter svømningen uden et korrekt træk, trækker fisken sig 10 × `fightStrength` længere væk. På niveau 1 starter afstanden på 50. [Spil niveau 1 lokalt](https://localhost:7172/game?levelId=1)
 
 Med en indlæst spillerprofil sammenligner firmwaren bevægelsen med spillerens egne kalibrerede træk. Uden profil korrigerer `motion.cpp` for stangens hældning og bruger den første bekræftede sideretning, så opbremsningen for enden af bevægelsen ikke tæller som et nyt træk. Ved standardfølsomhed kan 0,22 g sidelæns i mindst 40 ms eller en spids på 0,7 g bekræfte retningen.
 

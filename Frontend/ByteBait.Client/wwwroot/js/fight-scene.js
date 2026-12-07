@@ -8,7 +8,7 @@ const waterLight = "#94c9bf";
 /** Describes the player's action or the fish's upcoming move during a warning. */
 export function fightInstruction(fight) {
     switch (fight.phase) {
-        case "swimming": return fight.fishDirection === "left" ? "Pull right and lift." : "Pull left and lift.";
+        case "swimming": return fight.fishDirection === "left" ? "Pull right." : "Pull left.";
         case "turnWarning": return fight.warningDirection === "right" ? "Get ready to pull left." : "Get ready to pull right.";
         case "fleeWarning": return "Fish about to flee. Get ready to hold still.";
         case "fleeing": return "Hold the rod still.";

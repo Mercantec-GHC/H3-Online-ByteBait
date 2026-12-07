@@ -303,7 +303,9 @@ distance to 40. The meter stays stopped during the fight. While the fish swims,
 a pull against its direction reels it in by 10. A pull with the fish adds
 `10 × fightStrength` to the distance. Each fight uses the strength from its own cast receipt.
 For example, the first wrong pull takes the distance from 50 to 62 at strength 1.2
-or to 58 at strength 0.8. After
+or to 58 at strength 0.8. A swim that ends without a correct pull also lets the fish
+pull away by `10 × fightStrength`, so doing nothing or pulling the wrong way costs distance
+(found in the integration test, #28). After
 5 seconds of swimming, the model alternates between turn and flee warnings. Each
 warning lasts 2.5 seconds and previews the next action. Side pulls score during swimming.
 Above the canvas, the current instruction, distance and **Last pull** let the player
@@ -312,9 +314,9 @@ After a result or controller timeout the last detected pull stays visible for re
 
 | Fish movement | Signal on the lake | Instruction |
 | --- | --- | --- |
-| Swimming left | A taut line reaches left from the rod tip | **Pull right and lift.** |
+| Swimming left | A taut line reaches left from the rod tip | **Pull right.** |
 | Preparing to turn right | The line shifts right towards two small crests | **Get ready to pull left.** |
-| Swimming right | The line reaches right | **Pull left and lift.** |
+| Swimming right | The line reaches right | **Pull left.** |
 | Preparing to flee | A splash spreads across the water | **Fish about to flee. Get ready to hold still.** |
 | Fleeing | The line runs out towards a wake farther from the player | **Hold the rod still.** |
 | Ready for a yank | A blue upward arrow appears over the wake | **Yank now!** |
@@ -331,7 +333,9 @@ distance as a wrong pull. `fight-run.js` feeds frames and gestures to `fight-att
 using visible milliseconds since the hook. At 0 the page shows
 **Fish caught**, and at 100 it shows **Fish lost**. Choose **Cast again** immediately
 to restart the meter while the result is being saved. Switching tabs pauses fight
-time within the rod's original 60-second window.
+time within the rod's original 60-second window. If that window closes before the fight
+is decided, the rod sends no more gestures, so the fish is lost: the page shows **Fish lost**,
+saves the loss and the rod plays its loss sound.
 
 `FishingSession` submits each finished level-one fight once. `CatchClient` saves
 completed fights in play order. It fetches a fresh antiforgery token and posts
@@ -353,8 +357,9 @@ The rod lights blue when **Yank now!** appears. Releasing the hold keeps blue on
 the yank or its deadline. A hidden tab turns blue off. Returning restores it if the
 window and USB connection are still active. A yank that lands the fish changes blue
 directly to green. While the rod stays connected, green stays on until **Cast again**. On **Fish lost**,
-the LEDs go dark and the rod plays its loss sound once. A missed bite, an expired
-controller motion window or a disconnected port produces no loss sound.
+the LEDs go dark and the rod plays its loss sound once. A fight that runs past the
+controller motion window is also **Fish lost** with the loss sound. A missed bite, a motion
+window that expires before the hook or a disconnected port produces no loss sound.
 
 Unplugging during a fight returns to the meter and clears the old hold, even if
 the rod never sends `HOLD:0`. Choose **Connect USB** and make a new cast. The next
