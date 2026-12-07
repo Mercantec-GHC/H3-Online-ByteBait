@@ -4,6 +4,7 @@ const { randomUUID } = require("node:crypto");
 const { test } = require("node:test");
 const { chromium } = require("playwright-core");
 const { readSignal, openWater, waiting, nibble, bite } = require("./float-pixels.cjs");
+const { assertSceneDetails, harbour } = require("./scene-pixels.cjs");
 
 const realDatabase = process.env.BYTEBAIT_TEST_CAST_DATABASE === "1";
 const port = Number(process.env.BYTEBAIT_TEST_PORT ?? (realDatabase ? 7172 : 5173));
@@ -15,8 +16,8 @@ const meUrl = new URL("/api/account/me", gameUrl).href;
 const lanesUrl = new URL("/api/lanes", gameUrl).href;
 
 // An already progressed player can reach each scene. The real API tests use the player's actual unlocks.
-function playableLanes(firstRiverLevel = 3) {
-    return [[1, 2], [firstRiverLevel, 4], [5, 6], [7, 8]].map((ids, i) => ({
+function playableLanes({ river = 3, port = 5 } = {}) {
+    return [[1, 2], [river, 4], [port, 6], [7, 8]].map((ids, i) => ({
         number: i + 1, unlocked: true, levels: ids.map(id => ({ id, unlocked: true })),
     }));
 }
@@ -960,6 +961,7 @@ const nordborgMeter = { water: 0x497a80, grip: 0xdd9e77, meter: true };
 const nordborgWater = { ...nordborgMeter, meter: false };
 const silkeborgMeter = { water: 0x365c65, grip: 0xdd9e77, meter: true };
 const silkeborgWater = { ...silkeborgMeter, meter: false };
+const ringkobingMeter = { water: 0x426c70, grip: 0xdd9e77, meter: true };
 const plainMeter = { water: 0x112b37, grip: 0x112b37, meter: true };
 
 async function assertFloatView(page, scene, signal) {
@@ -967,33 +969,67 @@ async function assertFloatView(page, scene, signal) {
     assert.deepEqual(await readSignal(page), signal);
 }
 
-for (const levelId of [3, 4, 42]) {
-    test(`Silkeborg direct link ${levelId} keeps the river through a cast and hook`, async t => {
+for (const [spot, levelId, width, meter, landmarks, ids] of [
+    ["Silkeborg", 3, 1280, silkeborgMeter], ["Silkeborg", 4, 390, silkeborgMeter],
+    ["Silkeborg", 42, 1280, silkeborgMeter, null, { river: 42 }],
+    ["Ringkøbing", 5, 1280, ringkobingMeter, harbour], ["Ringkøbing", 6, 390, ringkobingMeter, harbour],
+    ["Ringkøbing", 52, 1280, ringkobingMeter, harbour, { port: 52 }],
+]) {
+    test(`${spot} direct link ${levelId} keeps its scenery through a cast and hook at ${width}px`, async t => {
         const game = await openGame(t, "?levelId=" + levelId, true, {
-            lanes: route => route.fulfill({ json: playableLanes(levelId === 42 ? 42 : 3) }),
+            lanes: route => route.fulfill({ json: playableLanes(ids) }),
         });
         const { page } = game;
+        await page.setViewportSize({ width, height: width === 390 ? 844 : 720 });
         const { send, requests } = await interceptCasts(game);
-        assert.deepEqual(await readSceneLayers(page), silkeborgMeter);
+        const water = { ...meter, meter: false };
+        if (landmarks) await assertSceneDetails(page, landmarks);
+        assert.deepEqual(await readSceneLayers(page), meter);
+        assert.deepEqual(await needleLocations(page), [true, false, false]);
         await game.calibrate();
+        await page.clock.runFor(760);
+        assert.deepEqual(await needleLocations(page), [false, false, true]);
         const route = await send(74);
         assert.equal(route.request().postDataJSON().levelId, levelId);
         await game.visible("Saving cast…");
-        await assertFloatView(page, silkeborgWater, waiting);
+        await assertFloatView(page, water, waiting);
         await route.fulfill({ status: 201, json: { id: 41, levelId, fish: firstFish } });
         await game.receipt("Cast in progress.");
         for (const [elapsed, signal] of [[1600, nibble], [900, waiting], [850, nibble], [1700, bite]]) {
             await page.clock.runFor(elapsed);
-            await assertFloatView(page, silkeborgWater, signal);
+            await assertFloatView(page, water, signal);
+            if (landmarks) await assertSceneDetails(page, landmarks);
         }
         await game.hook();
         await game.receipt("Fish hooked");
         await game.click("Cast again");
         await game.receipt("Meter running.");
-        assert.deepEqual(await readSceneLayers(page), silkeborgMeter);
+        assert.deepEqual(await readSceneLayers(page), meter);
         assert.equal(requests.length, 1);
     });
 }
+
+test("leaving the harbour during a bite starts a fresh river session and saves the next cast there", async t => {
+    const game = await openGame(t, "?levelId=5");
+    const { page } = game;
+    const { send, requests } = await interceptCasts(game);
+    await game.calibrate();
+    await saveLevelCast(game, send, { id: 41, levelId: 5, fish: firstFish });
+    await page.clock.runFor(5100);
+    await assertSceneDetails(page, harbour);
+    assert.deepEqual(await readSignal(page), bite);
+    await page.evaluate(() => Blazor.navigateTo("/game?levelId=3"));
+    await game.receipt("USB disconnected.");
+    assert.deepEqual(await readSceneLayers(page), silkeborgMeter);
+    assert.deepEqual(await readSignal(page), openWater);
+    await game.click("Start meter");
+    await game.click("Connect USB");
+    await game.visible("USB connected.");
+    await game.calibrate();
+    await saveLevelCast(game, send, { id: 42, levelId: 3, fish: secondFish });
+    await assertFloatView(page, silkeborgWater, waiting);
+    assert.deepEqual(requests.map(request => request.postDataJSON().levelId), [5, 3]);
+});
 
 test("practice and both Nordborg levels open with the lake; a level change replaces the scene", async t => {
     let lookups = 0;
@@ -1004,7 +1040,7 @@ test("practice and both Nordborg levels open with the lake; a level change repla
     await visible("Meter ready.");
     assert.equal(lookups, 0);
     assert.deepEqual(await readSceneLayers(page), nordborgMeter);
-    for (const [level, scene] of [[1, nordborgMeter], [3, silkeborgMeter], [2, nordborgMeter], [5, plainMeter], [8, plainMeter]]) {
+    for (const [level, scene] of [[1, nordborgMeter], [5, ringkobingMeter], [3, silkeborgMeter], [2, nordborgMeter], [8, plainMeter]]) {
         // Use the client router so a stale canvas cannot be hidden by a full reload.
         await page.evaluate(id => Blazor.navigateTo("/game?levelId=" + id), level);
         await receipt("Level " + level);
@@ -1076,13 +1112,9 @@ test("a lane lookup 401 returns to the same river level after login", { skip: re
     assert.equal(lookups, 2);
 });
 
-test("the black needle sweeps across the lake and resumes at the paused position", async t => {
-    const { page, click, visible } = await openGame(t, "", false);
-    await visible("Meter ready.");
-    await page.clock.pauseAt(new Date(Date.UTC(2026, 0, 1) + 15000));
-    const canvas = page.locator("#game-canvas");
-    // Small regions around the ends and apex allow for a frame either side of the exact angle.
-    const needleLocations = () => canvas.evaluate(element => {
+// Small regions around the ends and apex allow for a frame either side of the exact angle.
+function needleLocations(page) {
+    return page.locator("#game-canvas").evaluate(element => {
         const context = element.getContext("2d");
         return [[64, 138], [160, 42], [256, 138]].map(([x, y]) => {
             const { data } = context.getImageData(x - 5, y - 5, 11, 11);
@@ -1092,12 +1124,19 @@ test("the black needle sweeps across the lake and resumes at the paused position
             return false;
         });
     });
+}
+
+test("the black needle sweeps across the lake and resumes at the paused position", async t => {
+    const { page, click, visible } = await openGame(t, "", false);
+    await visible("Meter ready.");
+    await page.clock.pauseAt(new Date(Date.UTC(2026, 0, 1) + 15000));
+    const canvas = page.locator("#game-canvas");
     const snapshot = () => canvas.evaluate(element => element.toDataURL());
-    assert.deepEqual(await needleLocations(), [true, false, false]);
+    assert.deepEqual(await needleLocations(page), [true, false, false]);
     await click("Start meter");
     await visible("Meter running.");
     await page.clock.runFor(1016);
-    assert.deepEqual(await needleLocations(), [false, true, false]);
+    assert.deepEqual(await needleLocations(page), [false, true, false]);
     assert.deepEqual(await readSceneLayers(page), nordborgMeter);
     await click("Pause meter");
     await visible("Meter paused.");
@@ -1109,7 +1148,7 @@ test("the black needle sweeps across the lake and resumes at the paused position
     await page.clock.runFor(16);
     assert.ok(await snapshot() === paused, "The first resumed frame must start from the paused position.");
     await page.clock.runFor(1000);
-    assert.deepEqual(await needleLocations(), [false, false, true]);
+    assert.deepEqual(await needleLocations(page), [false, false, true]);
     assert.deepEqual(await readSceneLayers(page), nordborgMeter);
 });
 

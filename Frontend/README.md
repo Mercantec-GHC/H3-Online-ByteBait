@@ -102,7 +102,8 @@ saving casts work without clicking the notice (S2.15).
 After sign-in, practice (`/game`) opens on Nordborg Sø without requesting the player's lanes.
 A direct level link looks up its `levelId` in `GET /api/lanes`. The parent lane's number selects
 the view. With the seed data, levels 1 and 2 overlook Nordborg Sø and levels 3 and 4 overlook
-the Gudenå upstream of Resenbro. Ringkøbing and Vejle currently use the plain background.
+the Gudenå upstream of Resenbro. Levels 5 and 6 look across Ringkøbing Havn towards
+the fishing sheds at Fiskerstræde. Vejle currently uses the plain background.
 The game draws each illustrated scene once per visit and reuses it behind the needle and float.
 
 Open `/game?levelId=3` or `/game?levelId=4` with a player who has unlocked that level.
@@ -252,8 +253,8 @@ See the [Sprint 1 API contract](../docs/api-contract.md#gem-et-kast).
 ### Hooking a fish on /game
 
 On a scored throw the arc disappears and the float rests on the surface while the token and cast requests are pending.
-On Nordborg and Silkeborg, the scenery, hands and rod stay in place through both nibbles,
-the bite and the return to the meter. Ringkøbing and Vejle use the standard water background.
+On the illustrated lanes, the scenery, hands and rod stay in place through both nibbles,
+the bite and the return to the meter.
 USB latency probes continue during the requests.
 In practice mode a 201 starts the fishing clock when the page is visible. For a level cast,
 the receipt must also contain the fish for that level. Only one cast owns the canvas.
@@ -489,14 +490,18 @@ py -m http.server 5174 --bind 127.0.0.1 --directory Frontend
 ```
 
 Open the [local float preview](http://127.0.0.1:5174/ByteBait.Client.Tests/browser/float-preview.html) in Chrome.
-Use **Scene** to switch between two fishing spots. The preview opens at Nordborg Sø with a
+Use **Scene** to switch fishing spots. The preview opens at Nordborg Sø with a
 [view of the castle from Nordborg Søpark](https://www.visitsonderjylland.dk/turist/planlaeg-din-ferie/nordborg-soepark-gdk1148124).
 Choose **Gudenåen (Silkeborg)** to look along the river upstream of Resenbro. Its reed banks
 and long submerged leaves are based on [Silkeborg Municipality’s field photos, pages 12–13](https://www.gudenaakomiteen.dk/media/18546/orbicon-notat6_juli-10.pdf#page=12).
+Choose **Ringkøbing Havn** for the red timber sheds and a moored dinghy by the jetty.
+The sheds are based on the [fishing huts at Fiskerstræde](https://www.visitringkoebing.dk/turist-info/historiske-bygninger/indianerlandsbyen).
 Changing scenes ends the current cast and shows open water, ready for another cast.
-Both scenes use the same cork-handled rod, hands and float signals.
+The scenes share the same cork-handled rod, hands and float signals.
 
 ![Red and white float between the reed banks of the Gudenå upstream of Resenbro](../docs/screenshots/silkeborg-float.png)
+
+![Float off the jetty facing the fishing sheds at Ringkøbing Havn](../docs/screenshots/ringkobing-float.png)
 
 This test page runs the game's hook rules and canvas renderer with simulated input. It runs independently
 of the Blazor host, API and USB controller. Stop the local server with Ctrl+C.
@@ -533,11 +538,11 @@ npm install --prefix Frontend/ByteBait.Client.Tests/browser --no-save --package-
 node --test Frontend/ByteBait.Client.Tests/browser/cast-saving.test.cjs
 ```
 
-The scene tests open both Silkeborg level links and repeat a cast with a different level ID
-supplied by the mocked API. They check the river behind the meter and float, access to
+The scene tests open the Silkeborg and Ringkøbing level links and repeat casts with different
+level IDs supplied by the mocked API. They check the scenery behind the meter and float, access to
 locked and unknown levels, retry after a failed lookup, return from login and navigation
-during a pending lookup. They also check practice, both Nordborg levels and the plain
-background on Ringkøbing and Vejle. Canvas pixels show where the needle stops and resumes.
+during a pending lookup. They also check practice, both Nordborg levels and a switch
+from the harbour to the river during a bite. Canvas pixels show where the needle stops and resumes.
 During a cast the tests also read the float, rings and scenery from the canvas, including
 while the HTTP response is pending and when the meter returns after a loss or **Cast again**.
 Cast tests drive the real game with simulated serial messages and controlled HTTP

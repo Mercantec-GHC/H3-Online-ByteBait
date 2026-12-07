@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { after, before, test } = require("node:test");
 const { chromium } = require("playwright-core");
 const { readSignal, openWater, waiting, nibble, bite } = require("./float-pixels.cjs");
+const { assertSceneDetails, harbour } = require("./scene-pixels.cjs");
 
 const previewUrl = "http://127.0.0.1:5174/ByteBait.Client.Tests/browser/float-preview.html";
 let browser;
@@ -152,6 +153,24 @@ for (const width of [1280, 390]) {
         assert.equal(await hasRiverPlants(), false);
     });
 }
+
+test("the harbour preview keeps the sheds and jetty behind the float until switching to the river", async t => {
+    const preview = await openPreview(t);
+    const { page } = preview;
+    const scene = page.getByRole("combobox", { name: "Scene" });
+    await scene.selectOption("ringkobing");
+    await preview.cast();
+    await assertSceneDetails(page, harbour);
+    assert.deepEqual(await readSignal(page), waiting);
+    await preview.advance(4900);
+    await assertSceneDetails(page, harbour);
+    assert.deepEqual(await readSignal(page), bite);
+    await scene.selectOption("silkeborg");
+    assert.equal(await preview.advance(2000), 0);
+    assert.deepEqual(await readSignal(page), openWater);
+    await preview.cast();
+    assert.deepEqual(await readSignal(page), waiting);
+});
 
 test("the visible signal agrees with a keyboard hook at the same instant", async t => {
     const preview = await openPreview(t);

@@ -47,7 +47,13 @@ else
                 if (level is null) continue;
                 if (lane.Unlocked && level.Unlocked)
                 {
-                    scene = lane.Number switch { 1 => "nordborg", 2 => "silkeborg", _ => "plain" };
+                    scene = lane.Number switch
+                    {
+                        1 => "nordborg",
+                        2 => "silkeborg",
+                        3 => "ringkobing",
+                        _ => "plain"
+                    };
                 }
                 else
                 {
