@@ -1236,7 +1236,7 @@ test("late receipts cannot start the float after unplugging, reconnecting or lea
     await visible("Saving cast…");
     await visible("Last throw strength: 80");
     await page.getByRole("link", { name: "Back to home" }).press("Enter");
-    await page.getByRole("link", { name: "Open game" }).press("Enter");
+    await page.getByRole("link", { name: "Practice", exact: true }).press("Enter");
     await visible("USB disconnected.");
     await onPreviousPage.fulfill({ status: 201, json: { id: 3, levelId: 7, fish: secondFish } });
     await page.clock.runFor(32);
@@ -1258,7 +1258,7 @@ test("leaving during the bite releases the cast and the next visit starts with a
     await page.clock.runFor(5020);
     assert.match(await game.signal(), /Two rings/);
     await page.getByRole("link", { name: "Back to home" }).press("Enter");
-    await page.getByRole("link", { name: "Open game" }).press("Enter");
+    await page.getByRole("link", { name: "Practice", exact: true }).press("Enter");
     await visible("USB disconnected.");
     await page.clock.runFor(6000);
     await visible("Meter ready.");
