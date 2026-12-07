@@ -25,7 +25,7 @@ function playableLanes({ riverLevel = 3, harbourLevel = 5, seaLevel = 7 } = {}) 
 }
 
 async function openGame(t, query = "", connect = true, {
-    failedMeChecks = 0, lanes = route => route.fulfill({ json: playableLanes() }),
+    failedMeChecks = 0, lanes = route => route.fulfill({ json: playableLanes() }), spotLink,
 } = {}) {
     const browser = await chromium.launch({ channel: "chrome" });
     t.after(() => browser.close());
@@ -91,9 +91,17 @@ async function openGame(t, query = "", connect = true, {
         const player = { id: randomUUID(), userName: "tester", roles: [], money: 0 };
         let meChecks = 0;
         await page.route(meUrl, route => route.fulfill(meChecks++ < failedMeChecks ? { status: 503, json: {} } : { json: player }));
+        // The game reads WiFi status on entry and calibration on USB connect for the same player.
+        await page.route("**/api/account/opla-token", route => route.fulfill({ json: { hasToken: false, connected: false } }));
+        await page.route("**/api/account/calibration", route => route.fulfill({ status: 404 }));
     }
     if (lanes) await page.route(lanesUrl, lanes);
-    await page.goto(gameUrl + query);
+    if (spotLink) {
+        await page.goto(new URL("/", gameUrl).href);
+        await page.getByRole("link", { name: spotLink }).click();
+    } else {
+        await page.goto(gameUrl + query);
+    }
     const visible = text => page.getByText(text, { exact: true }).waitFor();
     // Fetch and WebAssembly continuations cross real network and browser timer queues.
     const receipt = async text => {
@@ -1012,6 +1020,47 @@ for (const [spot, levelId, width, meter, landmarks, ids] of [
         assert.equal(requests.length, 1);
     });
 }
+
+test("choosing the harbour from home, recasting and choosing the river saves one throw per spot", async t => {
+    const game = await openGame(t, "", true, {
+        spotLink: /Ringkøbing Havn.*Replay level 1/,
+        lanes: route => route.fulfill({ json: playableLanes({ harbourLevel: 52, riverLevel: 42 }) }),
+    });
+    const { page } = game;
+    const { send, requests } = await interceptCasts(game);
+    assert.equal(page.url(), gameUrl + "?levelId=52");
+    assert.deepEqual(await readSceneLayers(page), ringkobingMeter);
+    await game.calibrate();
+    await saveLevelCast(game, send, { id: 41, levelId: 52, fish: firstFish });
+    const harbourWater = { ...ringkobingMeter, meter: false };
+    await assertFloatView(page, harbourWater, waiting);
+    for (const [elapsed, signal] of [[1600, nibble], [900, waiting], [850, nibble], [1700, bite]]) {
+        await page.clock.runFor(elapsed);
+        await assertFloatView(page, harbourWater, signal);
+    }
+    await game.hook();
+    await game.receipt("Fish hooked");
+    await game.click("Cast again");
+    await game.receipt("Meter running.");
+    assert.deepEqual(await readSceneLayers(page), ringkobingMeter);
+
+    await page.getByRole("link", { name: "Back to home" }).press("Enter");
+    // Let the home page fetch and render fresh progress on the paused browser clock.
+    await game.receipt("Gudenåen");
+    await page.getByRole("link", { name: /Gudenåen.*Replay level 1/ }).press("Enter");
+    await game.receipt("USB disconnected.");
+    assert.equal(page.url(), gameUrl + "?levelId=42");
+    assert.deepEqual(await readSceneLayers(page), silkeborgMeter);
+    await game.visible("Throws received: 0");
+    await game.click("Start meter");
+    await game.click("Connect USB");
+    await game.visible("USB connected.");
+    await game.calibrate();
+    await saveLevelCast(game, send, { id: 42, levelId: 42, fish: secondFish });
+    await assertFloatView(page, silkeborgWater, waiting);
+    await game.visible("Throws received: 1");
+    assert.deepEqual(requests.map(request => request.postDataJSON().levelId), [52, 42]);
+});
 
 test("leaving the harbour during a bite starts a fresh river session and saves the next cast there", async t => {
     const game = await openGame(t, "?levelId=5");

@@ -37,6 +37,7 @@ async function openHome(t, { signedIn = true, width = 1280, handleLanes, handleM
     page.setDefaultTimeout(7000);
     await page.addInitScript(() => localStorage.setItem("bytebait_cookie_notice", "1"));
     await page.route("**/api/account/me", handleMe ?? (route => route.fulfill(signedIn ? { json: player } : { status: 401 })));
+    await page.route("**/api/account/opla-token", route => route.fulfill({ json: { hasToken: false, connected: false } }));
     await page.route("**/api/account/antiforgery", route => route.fulfill({ json: { token: "test-token" } }));
     await page.route("**/api/account/login", route => {
         signedIn = true;

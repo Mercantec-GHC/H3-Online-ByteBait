@@ -27,8 +27,9 @@ from the spot link returns the player to the home page. Practice opens `/game` o
 
 `/game` needs a signed-in player (#77), and the standalone client has no API to sign in
 against, so it shows **Couldn't check your login**. To play, run the API with a local PostgreSQL
-database and the `https` profile, open <https://localhost:7172>, choose **Create account**
-and then **Practice**. The [browser tests](#cast-saving-tests-in-chrome) can use the
+database and the `https` profile, open <https://localhost:7172> and sign in or create
+an account on that instance. Choose **Nordborg Sø → Play level 1** for a level where
+catches count, or **Practice** to try the meter. The [browser tests](#cast-saving-tests-in-chrome) can use the
 standalone client with controlled account, lane and cast responses. See the
 [backend setup](../Backend/README.md).
 
@@ -41,7 +42,10 @@ first unfinished, unlocked level using its ID from the server. **Replay level 1*
 opens the first unlocked level of a completed spot. An open spot with no playable
 level shows **Unavailable**. The game checks access again when the level opens.
 
-Returning to the home page loads current progress. If the lookup fails, choose
+After a hook or fight, **Cast again** starts the meter on the same level. To change
+spots, choose **Back to home** next to **Casting meter**. The cards reload your
+current progress. Pick an unlocked card, then start the meter and choose **Connect USB**
+again on the new game page. If the lane lookup fails, choose
 **Try again**. If the login expires, sign in again to see the account’s spots.
 The [lane API contract](../docs/api-contract.md) describes the unlock and completion fields.
 
@@ -563,6 +567,9 @@ node --test Frontend/ByteBait.Client.Tests/browser/fishing-spots.test.cjs
 The home page tests use controlled progress for a new and an experienced player.
 They open the cards with a mouse and keyboard, compare the thumbnails to the game
 scenes and cover retry, sign-in, sign-out and late responses during navigation.
+One cast test follows the visible links from home to Ringkøbing Havn, through both
+nibbles, the bite and **Cast again**, then back home to Gudenåen. It checks that the
+new USB session starts at zero throws and that each throw posts its own level ID once.
 
 The scene tests open both levels on each of the Silkeborg, Ringkøbing and Vejle lanes and repeat casts with different
 level IDs supplied by the mocked API. They check the scenery behind the meter and float, access to
