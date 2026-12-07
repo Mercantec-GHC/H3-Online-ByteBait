@@ -367,10 +367,11 @@ the meter on the same level. Switching tabs pauses fight
 time within the rod's original 60-second window. If that window closes before the fight
 is decided, the page shows **Fish lost** and the rod plays its loss sound.
 
-On Nordborg's first level, `FishingSession` submits each finished fight once. The
-other seven levels currently show local results. `CatchClient` saves
-completed fights in play order. It fetches a fresh antiforgery token and posts
-only `castId` and `result` to `/api/catches` using the signed-in player's cookie.
+`FishingSession` submits each finished fight once on any unlocked level. It checks
+that the cast ID matches the active fight and that the cast belongs to the level
+being played. `CatchClient` saves completed fights in play order. It fetches a fresh
+antiforgery token and posts only `castId` and `result` to `/api/catches` using
+the signed-in player's cookie.
 A matching `201 Created` displays the server's **Level progress** (caught fish /
 required fish). A win counts once and a loss keeps the same count. The last confirmed
 count stays visible during the next cast on that level. Leaving the level clears its display.
@@ -607,15 +608,18 @@ Run the browser suite above. It opens the API-hosted game at `https://localhost:
 `/api/account/register`. Registration signs the player in using the same cookie jar as
 the game. Chrome checks anonymous and stale-token rejections, one POST per scored
 throw, and the cast ID and fish that reach Blazor after a real 201. The tests print
-the cast IDs for comparison with PostgreSQL. The catch test plays a win and a loss
-on level 1 with the same new player. Five right pulls land the first fish. For the loss,
+the cast IDs for comparison with PostgreSQL. The catch tests play a win and a loss
+on each Nordborg level with a fresh player for each test. The level-two test first
+earns the required catches on level one through the API, then selects **Play level 2**
+from the home page. Five right pulls land the first fish. For the loss,
 the test reads `gear.fightStrength` from the second cast and sends enough left pulls
 to reach 100. At strength 0.8 the sixth pull reaches 98 and the seventh loses the fish.
-The test logs each cast's strength, pull count and catch ID. It checks an initial server
-count of zero, both HTTP 201 receipts and a displayed count of one after each fight.
-USB input is simulated.
+Each test logs the cast ID, strength, pull count and catch ID. It checks an initial
+server count of zero, both HTTP 201 receipts and a displayed count of one after each
+fight. After a reload, the level-two test also checks the home card and the real lane
+response for both Nordborg levels. USB input is simulated.
 In `psql`, set `won_cast_id` and `lost_cast_id` to the two printed IDs with `\set`,
-then check for one result per cast, the same player and level 1 on both rows. Compare
+then check for one result per cast and the expected player and level on both rows. Compare
 the catch IDs and results with the two receipts.
 
 ```sql
@@ -627,8 +631,10 @@ WHERE c.id IN (:won_cast_id, :lost_cast_id)
 ORDER BY c.id;
 ```
 
-The mocked fight tests delay a save through the next fight, return a receipt for
-the wrong cast, and deliver a late reply after leaving the level. They also expire
+The mocked fight tests save a win and a loss on Gudenåen with server level ID 42.
+They repeat a finish, send a finish for another cast or level, delay a save through
+the next fight and deliver a late reply after leaving the level. A receipt for
+another cast, result or level must preserve the last confirmed count. The tests also expire
 the login during a catch, return a conflict, and let the deadline expire before
 and after the POST. They check the messages, confirmed count and number of catch
 requests through recasting and signing back in.
