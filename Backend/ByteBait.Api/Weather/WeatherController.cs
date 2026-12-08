@@ -6,7 +6,7 @@ namespace ByteBait.Api.Weather;
 [Route("api/lanes")]
 public class WeatherController(WeatherService weatherService) : ControllerBase
 {
-    // The current weather in the lane's town. Login is added when S2.13 (player accounts) is done.
+    // Both levels share this public weather reading for their lane's town.
     [HttpGet("{laneId:int}/weather")]
     public async Task<ActionResult<WeatherDto>> Get(int laneId, CancellationToken cancellationToken)
     {

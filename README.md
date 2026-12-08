@@ -6,6 +6,8 @@ Efter login viser forsiden banekort for Nordborg Sø, Gudenåen ved Silkeborg, R
 
 Når du har klaret Nordborg niveau 2, viser spilsiden, at Gudenåen niveau 1 er åbent. Vælg **Continue to hub**, følg **Back to the start page**, og vælg **Play level 1** på kortet for Gudenåen. Vil du skifte til en anden åben bane undervejs eller genspille et niveau, fører **Back to home** på spilsiden direkte til banevalget. [Vejledning til banevalg](Frontend/README.md#choosing-a-fishing-spot)
 
+På begge niveauer af en bane følger landskabet vejret i banens by. Du kan se regn, vind på vandet og bølger i storm. Når det er nat i byen, bliver banen mørk. Blæst gør det grønne felt på kastemåleren smallere, og i regn bider fisken tidligere. Du kan fortsætte med at fiske, hvis vejret ikke kan hentes. [Vejr på banen og prøve i Chrome](Frontend/README.md#weather-at-the-fishing-spot)
+
 ## Struktur
 
 | Mappe | Indhold |
@@ -89,7 +91,7 @@ Hver release har et release-issue med den fælles release-DoD. Planen ligger i `
 
 | Workflow | Hvad den gør |
 |----------|--------------|
-| **CI** | Bygger og tester .NET (mod en PostgreSQL-container, aldrig Neon), bygger Docker-imaget og tjekker, at containeren starter, tjekker JavaScript-syntaks og kompilerer Arduino-sketchen. Kører ved PR og push til `dev` |
+| **CI** | Bygger og tester .NET (mod en PostgreSQL-container, aldrig Neon), bygger Docker-imaget og tjekker, at containeren starter, tjekker JavaScript-syntaks, kører spillets modultests og kompilerer Arduino-sketchen. Kører ved PR og push til `dev` |
 | **Deploy test** | Når CI er grøn på `dev`: kalder Dokploy-webhooket `DOKPLOY_WEBHOOK_TEST`, så Test-ByteBait deployes |
 | **Release** | Ved merge til `main`: CI, tag + GitHub Release. Versionen tages fra PR-titlen ("Release v0.3.5") eller ellers fra sprint-milestonen, som så lukkes. Kalder derefter `DOKPLOY_WEBHOOK_PRO`, så Main-ByteBait deployes |
 | **Sync sprint-plan** | Opretter labels, milestones og issues ud fra `.github/issues.json`. Overskriver ikke tekst i eksisterende issues |

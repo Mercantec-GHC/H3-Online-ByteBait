@@ -317,11 +317,11 @@ Spillet kan hente listen igen efter en fangst, hvor `progress.completed` blev `t
 
 `GET /api/lanes/{laneId}/weather`
 
-Vejret hentes fra Open-Meteo for banens by og caches i 10 minutter pr. by. Kræver ikke login endnu (kommer med S2.13).
+Vejropslaget er offentligt. På spilsiden vælger den indloggede spiller et niveau fra `GET /api/lanes`. Efter adgangstjekket bruger klienten den tilhørende banes `id` til vejropslaget. Begge niveauer på Gudenåen henter derfor `GET /api/lanes/2/weather`. API’et henter vejret fra Open-Meteo og cacher det i 10 minutter pr. by.
 
 - Kun ét kald pr. by henter fra Open-Meteo ad gangen. Kald, der kommer imens, venter og får samme svar.
-- Fejler Open-Meteo, prøves der først igen efter 1 minut. Indtil da svarer endpointet med det samme (det sidste vejr med `stale: true` eller `503`), så spillet aldrig venter på timeouten (5 sek.) ved hvert kald.
-- Banernes id (1–4) er de samme som i tabellen `lanes`, som seedes i S2.10.
+- Fejler Open-Meteo, svarer serveren i det næste minut med sidste måling og `stale: true` eller med `503`, hvis der mangler en måling. Første opslag efter det minut kan hente nyt vejr fra Open-Meteo.
+- Banernes id (1–4) svarer til de seedede rækker i `lanes`. Vejrtjenesten finder by og koordinater via [WeatherLanes](../Backend/ByteBait.Api/Weather/WeatherLanes.cs).
 
 | Bane | By |
 |------|----|
@@ -370,7 +370,9 @@ Vejret hentes fra Open-Meteo for banens by og caches i 10 minutter pr. by. Kræv
 
 **Fejl:**
 - `404` hvis banen ikke findes
-- `503` hvis Open-Meteo ikke svarer, og der aldrig er hentet vejr for byen. Spillet kan så bruge klart vejr og prøve igen senere
+- `503` hvis Open-Meteo ikke svarer, og serveren mangler en tidligere måling for byen.
+
+Ved `200` viser spilsiden byen og dag/nat fra `isDay`. Ved `stale: true` bruger den stadig målingen og viser **Last known weather** med `observedAt` i UTC. Ved et mislykket opslag viser den **Weather unavailable**, tegner banen i klart dagslys og lader spilleren fortsætte. **Retry weather** henter vejret igen på samme bane.
 
 #### Vejrets effekter (S3.4 – lavet)
 
@@ -380,10 +382,11 @@ Serveren regner effekterne ud fra vejret, så spillet og valget af fisk altid er
 |------|---------|--------|------|
 | Blæst | Vind fra 6 m/s | Den grønne zone i kastemåleren er 75 % af normal | `windy`, `greenZoneScale: 0.75` |
 | Hård blæst | Vind fra 11 m/s | Den grønne zone er 50 % af normal | `greenZoneScale: 0.5` |
-| Regn | Nedbør over 0,1 mm eller WMO-kode 51–67 og 80–82 (støvregn, regn, byger). Sne tæller ikke | Fisken bider hurtigere: ventetiden før biddet og pauserne mellem nappene halveres, og biddet varer 25 % længere | `rain`, `biteWaitScale: 0.5`, `biteWindowScale: 1.25` |
+| Regn | Nedbør over 0,1 mm eller en WMO-kode i intervallerne 51–67 eller 80–82 | Fisken bider hurtigere: ventetiden før biddet og pauserne mellem nappene halveres, og biddet varer 25 % længere | `rain`, `biteWaitScale: 0.5`, `biteWindowScale: 1.25` |
 | Storm | Vind fra 14 m/s eller WMO-kode 95–99 (tordenvejr) | Større fisk og hårdere fights. Fisken trækkes mod artens maks. størrelse (i snit 2/3 af vejen fra min til maks. mod 1/2 i klart vejr), og fisken trækker 50 % hårdere | `storm`, `fightStrength: 1.5` |
 
-- Spillet gør selv den grønne zone mindre (omkring midten), ganger ventetiderne i bid-forløbet med `biteWaitScale` og biddets varighed med `biteWindowScale`. Fighten bruger `gear.fightStrength` fra kastet, hvor stormen og linen (S3.5) er regnet sammen.
+- Banens vejrsvar styrer regn, vind og storm i scenen. Måleren bruger `effects.greenZoneScale` til at fastlægge det grønne felts bredde ved starten af hvert forsøg. Kommer der nyt vejr under forsøget, får bredden først virkning ved næste forsøg.
+- Når et kast på et niveau er gemt, bruger flådet `weatherEffects.biteWaitScale` og `weatherEffects.biteWindowScale` fra kastets egen kvittering. Mangler en af faktorerne, eller har den en ukendt talværdi, bruger flådet 1 for den pågældende faktor. Fighten bruger kvitteringens `gear.fightStrength`, hvor storm og line allerede er regnet sammen. [Flådets tider i tørvejr og regn](../Frontend/README.md#hooking-a-fish-on-game)
 - Den større fisk i storm vælger serveren, når fisken trækkes ved kastet, så spillet ikke kan snyde.
 
 <!-- BESLUTNING | af: @Bmantaz | berører: S2.4 (#20), S2.5 (#21), S3.3 (#32) | ejer af beslutningen: @Bmantaz (S3.4, #33) -->

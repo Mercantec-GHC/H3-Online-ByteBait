@@ -2,8 +2,7 @@ namespace ByteBait.Api.Weather;
 
 public record WeatherLane(int LaneId, string City, double Latitude, double Longitude);
 
-// The four lanes and the town each lane gets its weather from (see the product description).
-// Fixed in code for now. When the lanes table from S1.11 exists, the coordinates can move there.
+// Both the weather endpoint and level casts use these Open-Meteo coordinates for the seeded lane IDs.
 public static class WeatherLanes
 {
     public static readonly IReadOnlyList<WeatherLane> All =

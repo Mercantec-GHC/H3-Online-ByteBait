@@ -50,16 +50,6 @@ level if it has opened. Choose **Continue to hub**, then **Back to the start pag
 and select the new level on its card. When all eight levels are complete, the
 last catch at Vejle also offers **Choose a fishing spot** for a replay.
 
-The weather line below **Level progress** shows the spot’s city and **Day** or **Night**.
-You can start the meter while the game fetches the weather. **Last known weather**
-shows the time of the last available observation in UTC. If the weather is unavailable,
-keep fishing or choose **Retry weather** to update the reading during play.
-Both levels use the same local landscape. Night darkens it, rain adds falling drops,
-wind ripples the water and storm brings low clouds and breaking waves. A dry storm
-can appear without rain. The meter, float and fight cues appear in front of the
-weather. Pausing the meter freezes the picture. With reduced motion enabled, the
-weather stays still throughout play. Practice and the home cards use clear daylight.
-
 After a hook or fight, **Cast again** starts the meter on the same level. To change
 spots, choose **Back to home** next to **Casting meter**. The cards reload your
 current progress. Pick an unlocked level, then start the meter and choose **Connect USB**
@@ -68,6 +58,38 @@ again on the new game page. If the lane lookup fails, choose
 The [lane API contract](../docs/api-contract.md#baner-og-niveauer-s32--backend-lavet) describes the unlock and completion fields.
 
 ![Nordborg Sø offers Replay level 1 at 5/5 fish and Play level 2 at 2/5. Both levels at each of the other three spots are locked.](../docs/screenshots/fishing-spots.png)
+
+### Weather at the fishing spot
+
+After the game checks access to the selected level, it requests the weather for the parent lane.
+Both levels on Gudenåen use Silkeborg's weather. The Chrome test opens `/game?levelId=43`
+with controlled level data and checks for one `GET /api/lanes/2/weather`.
+
+The line below **Level progress** shows the city and **Day** or **Night**. Rain adds falling
+drops, wind ripples the water, and storm brings low clouds and breaking waves. A dry storm
+can appear without rain. The needle, float and fight cues are drawn in front of the weather.
+Pausing the meter freezes the scene. With reduced motion enabled, the weather stays still
+throughout play. Practice and the home cards use clear daylight.
+
+| Clear day on Gudenåen | Bite during a storm at night on the same river |
+| --- | --- |
+| ![Casting meter above the river in daylight](../docs/screenshots/gudenaa-weather-day.png) | ![Two bite rings visible on the dark river below the rain](../docs/screenshots/gudenaa-weather-storm-night.png) |
+
+Both images come from Chrome with controlled weather responses. The lane observation sets the
+[green zone width](#casting-meter) when the meter starts. Once a level cast is saved, its
+own receipt sets the [waits and bite window](#hooking-a-fish-on-game).
+
+You can start the meter while the weather loads. **Last known weather** shows the time
+of a cached observation in UTC and the scene uses that observation. If the lookup fails,
+the game shows **Weather unavailable** and uses clear daylight. Choose **Retry weather**
+to fetch it again during play. Switching spots starts a lookup for the new lane.
+
+To check a level in Chrome with the local HTTPS API and an Oplà, sign in, select an open
+level and check the city above the canvas. Choose **Connect USB**, complete the grip
+calibration if prompted and start the meter. Check that the five LEDs follow the needle.
+Cast, then pull when the float disappears and two rings appear. Land the fish, check
+that **Level progress** increases and choose **Cast again** to restart the meter.
+See the [Chrome tests](#cast-saving-tests-in-chrome) to reproduce wind, storm or a weather outage.
 
 ## Accounts
 
@@ -575,8 +597,9 @@ The scenes share the same cork-handled rod, hands and float signals.
 
 ![Float on the open sea off Vejle with the wooded cliffs of Trelde Næs on the right](../docs/screenshots/vejle-float.png)
 
-This test page runs the game's hook rules and canvas renderer with simulated input. It runs independently
-of the Blazor host, API and USB controller. Stop the local server with Ctrl+C.
+This test page runs the game's hook rules and canvas renderer with simulated input. It uses
+clear daylight and the normal bite timing on every spot. It runs independently of the Blazor
+host, API and USB controller. Stop the local server with Ctrl+C.
 
 1. Choose **Simulate cast**. The red tip and pale body float above the water. At each of two nibbles only the tip remains visible, then the body rises again.
 2. Choose **Simulate hook** when the float disappears and two rings appear. Expect **Fish hooked**. A pull during a nibble shows **Fish scared away**. Letting the rings disappear shows **Fish escaped**.
@@ -609,6 +632,15 @@ suite with Chrome installed. Its Playwright dependency is local to the browser t
 npm install --prefix Frontend/ByteBait.Client.Tests/browser --no-save --package-lock=false playwright-core@1.63.0
 node --test Frontend/ByteBait.Client.Tests/browser/cast-saving.test.cjs
 node --test Frontend/ByteBait.Client.Tests/browser/fishing-spots.test.cjs
+```
+
+For a focused weather check, use the same standalone client and browser setup. These
+two commands cover the lane lookup, a failed lookup and retry, storm at night on all
+four spots, and throws delivered after the needle crosses a green boundary.
+
+```powershell
+node --test --test-name-pattern "weather by lane ID|weather outage|both levels of each spot" Frontend/ByteBait.Client.Tests/browser/fishing-spots.test.cjs
+node --test --test-name-pattern "storm night at|before a delayed USB throw|a rain receipt" Frontend/ByteBait.Client.Tests/browser/cast-saving.test.cjs
 ```
 
 The home page tests use controlled progress for a new and an experienced player.
