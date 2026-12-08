@@ -7,20 +7,20 @@ const { tabTo } = require("./keyboard.cjs");
 const home = `http://localhost:${process.env.BYTEBAIT_TEST_PORT ?? 5173}/`;
 const player = { id: "c99bd18c-6e24-441b-a18e-d98fe21f23cb", userName: "angler", roles: [], money: 0 };
 const spots = [
-    { name: "Nordborg Sø", ids: [1, 42], targets: [5, 5], water: [73, 122, 128] },
-    { name: "Gudenåen", ids: [3, 4], targets: [7, 8], water: [54, 92, 101] },
-    { name: "Ringkøbing Havn", ids: [5, 6], targets: [10, 10], water: [66, 108, 112] },
-    { name: "Open sea off Vejle", ids: [7, 72], targets: [12, 13], water: [49, 92, 117] },
+    { name: "Nordborg Sø", city: "Nordborg", ids: [1, 42], targets: [5, 5], water: [73, 122, 128] },
+    { name: "Gudenåen", city: "Silkeborg", ids: [3, 4], targets: [7, 8], water: [54, 92, 101] },
+    { name: "Ringkøbing Havn", city: "Ringkøbing", ids: [5, 6], targets: [10, 10], water: [66, 108, 112] },
+    { name: "Open sea off Vejle", city: "Vejle", ids: [7, 72], targets: [12, 13], water: [49, 92, 117] },
 ];
 let browser;
 before(async () => { browser = await chromium.launch({ channel: "chrome" }); });
 after(async () => { await browser?.close(); });
 
 function lanes(experienced) {
-    return spots.map(({ name, ids, targets }, i) => {
+    return spots.map(({ name, city, ids, targets }, i) => {
         const unlocked = experienced || i === 0;
         return {
-            number: i + 1, name, unlocked,
+            id: i + 1, number: i + 1, name, city, unlocked,
             levels: ids.map((id, j) => {
                 const completed = experienced && (i < 3 || j === 0);
                 return {
@@ -79,6 +79,35 @@ async function checkWater(canvas, rgb) {
         return rgb.every((value, i) => pixel[i] === value) && pixel[3] === 255;
     }, { element: await canvas.elementHandle(), rgb }, { timeout: 5000 });
 }
+
+test("opening a Gudenåen level requests Silkeborg weather by lane ID", async t => {
+    const progress = lanes(true);
+    const silkeborg = progress.find(lane => lane.city === "Silkeborg");
+    silkeborg.levels[0].id = 43;
+    const page = await openHome(t, { handleLanes: route => route.fulfill({ json: progress }) });
+
+    const expected = "GET /api/lanes/2/weather";
+    const observed = [];
+    await page.route(url => url.pathname.startsWith("/api/") && url.pathname.endsWith("/weather"), route => {
+        const request = route.request();
+        const lookup = request.method() + " " + new URL(request.url()).pathname;
+        observed.push(lookup);
+        if (lookup !== expected) return route.fulfill({ status: 404 });
+        return route.fulfill({ json: {
+            laneId: 2, city: "Silkeborg", temperature: 7, windSpeed: 3, windGusts: 4,
+            precipitation: 0, weatherCode: 0, isDay: true, observedAt: "2026-12-08T10:00:00Z", stale: false,
+            effects: { windy: false, rain: false, storm: false, greenZoneScale: 1,
+                biteWaitScale: 1, biteWindowScale: 1, fightStrength: 1 },
+        } });
+    });
+
+    await picker(page).getByRole("link", { name: "Gudenåen, Replay level 1", exact: true }).click();
+    await page.getByRole("heading", { name: "Gudenåen · Level 1", exact: true }).waitFor();
+    await page.getByText("Meter ready.", { exact: true }).waitFor();
+    assert.equal(page.url(), home + "game?levelId=43");
+    await t.waitFor(() => assert.ok(observed.includes(expected),
+        `Expected ${expected}. Observed weather requests: ${JSON.stringify(observed)}`), { timeout: 3000 });
+});
 
 test("Nordborg offers replay and play together and rechecks an increased target on reload", async t => {
     const progress = lanes(false);
