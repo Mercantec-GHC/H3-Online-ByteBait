@@ -2,6 +2,7 @@
 @implements IAsyncDisposable
 @using System.Globalization
 @using ByteBait.Client.Casts
+@using ByteBait.Client.Lanes
 @inject IJSRuntime JS
 @inject CatchClient Catches
 @inject ILogger<FishingSession> Logger
@@ -82,6 +83,8 @@
     [Parameter] public EventCallback LevelLocked { get; set; }
     [Parameter] public EventCallback<(CatchProgress Progress, bool Won)> CatchConfirmed { get; set; }
     [Parameter, EditorRequired] public string Scene { get; set; } = null!;
+    [Parameter] public LaneWeather? Weather { get; set; }
+    private LaneWeather? appliedWeather;
     private HookedCast? hookedCast;
     private ElementReference gameCanvas;
     private IJSObjectReference? module;
@@ -130,6 +133,24 @@
         return initialization;
     }
 
+    // The observation can arrive before the JS import, during play or after a retry.
+    protected override Task OnParametersSetAsync() => ApplyWeatherAsync();
+
+    private async Task ApplyWeatherAsync()
+    {
+        if (disposed || game is null || Weather == appliedWeather) return;
+        var reading = appliedWeather = Weather;
+        try
+        {
+            await game.InvokeVoidAsync("setWeather", reading?.IsDay ?? true, reading?.Effects.Rain ?? false,
+                reading?.Effects.Windy ?? false, reading?.Effects.Storm ?? false);
+        }
+        catch (JSException exception)
+        {
+            if (!disposed) Logger.LogWarning(exception, "Unable to update the weather artwork.");
+        }
+    }
+
     private async Task InitializeAsync()
     {
         try
@@ -140,6 +161,7 @@
             game = await module.InvokeAsync<IJSObjectReference>("createFishingGame", gameCanvas, receiver, Scene);
             if (disposed) return;
             phase = "ready";
+            await ApplyWeatherAsync();
         }
         catch (JSException exception)
         {

@@ -78,7 +78,9 @@ export function drawTimingMeter(canvas, position = 0, backdrop = null) {
         throw new Error("Unable to create the casting meter's drawing context.");
     }
 
-    if (backdrop) {
+    if (typeof backdrop === "function") {
+        backdrop(context);
+    } else if (backdrop) {
         context.drawImage(backdrop, 0, 0);
     } else {
         context.fillStyle = "#112b37";
@@ -118,9 +120,10 @@ export function initialize(canvas, backdrop = null) {
 
     drawTimingMeter(canvas, 0, backdrop);
     const history = [];
-    const meter = { setRunning, restart, dispose, history, zone: "off", listeners: new Set() };
+    const meter = { setRunning, restart, redraw, dispose, history, zone: "off", listeners: new Set() };
     let running = false;
     let elapsedMs = 0;
+    let position = 0;
     let previousTimestamp = null;
     let frameId = null;
     const observer = new MutationObserver(() => {
@@ -131,6 +134,10 @@ export function initialize(canvas, backdrop = null) {
         if (meter.zone === zone) return;
         meter.zone = zone;
         for (const listener of meter.listeners) listener(zone);
+    }
+
+    function redraw() {
+        drawTimingMeter(canvas, position, backdrop);
     }
 
     function scheduleFrame() {
@@ -151,8 +158,8 @@ export function initialize(canvas, backdrop = null) {
             previousTimestamp = timestamp;
             // Reflect the phase on the return sweep, including overshoot on a late frame.
             const phase = (elapsedMs % (2 * sweepMs)) / sweepMs;
-            const position = Math.min(phase, 2 - phase);
-            drawTimingMeter(canvas, position, backdrop);
+            position = Math.min(phase, 2 - phase);
+            redraw();
             // The animation timestamp can precede the draw when a frame is delayed.
             const frameTimestampMs = performance.now();
             history.push({ position, frameTimestampMs });
@@ -182,7 +189,8 @@ export function initialize(canvas, backdrop = null) {
         elapsedMs = 0;
         running = true;
         syncClock();
-        drawTimingMeter(canvas, 0, backdrop);
+        position = 0;
+        redraw();
         if (!document.hidden) {
             history.push({ position: 0, frameTimestampMs: performance.now() });
             reportZone("red");
@@ -224,6 +232,11 @@ export function stop(canvas) {
 /** Start a new sweep and history at the red endpoint after a cast. */
 export function restart(canvas) {
     meters.get(canvas)?.restart();
+}
+
+// Repaint a changed scene at the last displayed position, without scoring another meter frame.
+export function redraw(canvas) {
+    meters.get(canvas)?.redraw();
 }
 
 export function dispose(canvas) {

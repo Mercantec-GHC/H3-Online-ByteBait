@@ -12,7 +12,7 @@ const descriptions = {
 };
 
 /** Draw immediately on the chosen background. start() begins the cadence after confirmation. */
-export function createFloatRun(canvas, onOutcome, deadlineMs = Infinity, drawBackground) {
+export function createFloatRun(canvas, onOutcome, deadlineMs = Infinity, drawBackground, backgroundChanged) {
     const attempt = createHookAttempt();
     let started = false;
     let disposed = false;
@@ -22,9 +22,9 @@ export function createFloatRun(canvas, onOutcome, deadlineMs = Infinity, drawBac
     let drawn;
 
     function paint(state) {
-        if (drawn === state) return;
+        if (drawn === state && !backgroundChanged?.()) return;
         drawFloatScene(canvas, state, drawBackground);
-        canvas.setAttribute("aria-label", descriptions[state] ?? "Open water");
+        if (state !== drawn) canvas.setAttribute("aria-label", descriptions[state] ?? "Open water");
         drawn = state;
     }
 
@@ -72,6 +72,7 @@ export function createFloatRun(canvas, onOutcome, deadlineMs = Infinity, drawBac
     paint("waiting");
     document.addEventListener("visibilitychange", syncVisibility);
     return {
+        redraw: () => paint(drawn),
         start() {
             started = true;
             syncVisibility();

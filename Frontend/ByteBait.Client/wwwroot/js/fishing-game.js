@@ -7,33 +7,30 @@ import { createFloatRun } from "./float-run.js";
 import { createFightRun } from "./fight-run.js";
 import { drawWater } from "./float-scene.js";
 import { fishingScenes } from "./fishing-scenes.js";
+import { createWeatherScene } from "./weather-scene.js";
 
 // The Oplà accepts hook and fight gestures for 60 seconds after a throw.
 const motionWindowMs = 60000;
 
-// The meter, float and fight each restore this artwork before drawing a signal.
-function createBackdrop(canvas, scene) {
-    const paint = fishingScenes.get(scene);
-    if (!paint) return null;
-    const backdrop = document.createElement("canvas");
-    backdrop.width = canvas.width;
-    backdrop.height = canvas.height;
-    const context = backdrop.getContext("2d");
-    if (!context) throw new Error("Unable to draw the fishing scene.");
-    paint(context);
-    return backdrop;
-}
-
 export function createFishingGame(canvas, receiver, scene = "plain") {
-    const backdrop = createBackdrop(canvas, scene);
-    const drawBackground = backdrop ? context => context.drawImage(backdrop, 0, 0) : drawWater;
-    meter.initialize(canvas, backdrop);
+    const paint = fishingScenes.get(scene);
+    const scenery = paint ? createWeatherScene(canvas, paint) : null;
+    const drawBackground = scenery?.draw ?? drawWater;
+    meter.initialize(canvas, scenery?.draw);
     let phase = "ready";
     let outcome = null;
     let attempt = null;
     let nextId = 0;
     let disposed = false;
     let rod = null;
+
+    function redraw() {
+        if (disposed || document.hidden || !canvas.isConnected) return;
+        if (!attempt) meter.redraw(canvas);
+        else if (phase === "finished" || phase === "hooked") drawBackground(canvas.getContext("2d"));
+        else attempt.run.redraw();
+    }
+    if (scenery) document.addEventListener("visibilitychange", redraw);
 
     function report(nextPhase, nextOutcome = outcome, hookedCast = null, distance = null, instruction = null, pull = null) {
         phase = nextPhase;
@@ -68,10 +65,15 @@ export function createFishingGame(canvas, receiver, scene = "plain") {
         // The float has stopped its loop. Its validated receipt stays on this attempt.
         attempt.run = createFightRun(canvas, receivedAtMs, attempt.deadlineMs, attempt.holding,
             reportFight, drawBackground,
-            untilMs => rod?.onColor(untilMs === null ? "off" : "blue", untilMs), attempt.cast.fightStrength);
+            untilMs => rod?.onColor(untilMs === null ? "off" : "blue", untilMs), attempt.cast.fightStrength, scenery?.changed);
     }
 
     return {
+        setWeather(isDay, rain, windy, storm) {
+            if (disposed || !scenery) return;
+            scenery.setWeather(isDay, rain, windy, storm);
+            redraw();
+        },
         readMeterAt: targetMs => meter.readMeterAt(canvas, targetMs),
         // A port owns its subscription until disconnect; reconnect starts with the current meter color.
         subscribeRodFeedback(onColor, onResult) {
@@ -87,7 +89,7 @@ export function createFishingGame(canvas, receiver, scene = "plain") {
             meter.stop(canvas); // Replaces queued zone colors with OFF before starting the POST.
             const id = ++nextId;
             const deadlineMs = receivedAtMs + motionWindowMs;
-            const run = createFloatRun(canvas, resolve, deadlineMs, drawBackground);
+            const run = createFloatRun(canvas, resolve, deadlineMs, drawBackground, scenery?.changed);
             attempt = { id, cast: null, run, deadlineMs, holding: false };
             report("saving", null);
             return id;
@@ -133,6 +135,7 @@ export function createFishingGame(canvas, receiver, scene = "plain") {
         },
         dispose() {
             disposed = true;
+            if (scenery) document.removeEventListener("visibilitychange", redraw);
             attempt?.run.dispose();
             attempt = null;
             meter.dispose(canvas);

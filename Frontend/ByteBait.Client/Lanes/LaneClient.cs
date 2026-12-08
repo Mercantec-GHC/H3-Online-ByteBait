@@ -44,6 +44,14 @@ public sealed class LaneWeather
     public required bool IsDay { get; init; }
     public required DateTimeOffset ObservedAt { get; init; }
     public required bool Stale { get; init; }
+    public required SceneWeatherEffects Effects { get; init; }
+}
+
+public sealed class SceneWeatherEffects
+{
+    public required bool Rain { get; init; }
+    public required bool Windy { get; init; }
+    public required bool Storm { get; init; }
 }
 
 public sealed class LaneClient(HttpClient http)
@@ -66,7 +74,7 @@ public sealed class LaneClient(HttpClient http)
     {
         var weather = await http.GetFromJsonAsync($"api/lanes/{lane.Id}/weather",
             ApiJsonContext.Default.LaneWeather, cancellationToken);
-        if (weather is null || weather.LaneId != lane.Id || weather.City != lane.City || weather.ObservedAt == default)
+        if (weather?.Effects is null || weather.LaneId != lane.Id || weather.City != lane.City || weather.ObservedAt == default)
             throw new JsonException("Invalid weather observation for this lane.");
         return weather;
     }

@@ -17,7 +17,7 @@ function detectedPull(event) {
  * the same yank window as the canvas, including suspension while the tab is hidden.
  * The cast supplies the server's combined weather and line strength for this fish.
  */
-export function createFightRun(canvas, hookedAtMs, deadlineMs, holding, onChange, drawBackground, onYankWindow, fightStrength) {
+export function createFightRun(canvas, hookedAtMs, deadlineMs, holding, onChange, drawBackground, onYankWindow, fightStrength, backgroundChanged) {
     const fight = createFightAttempt("left", fightStrength);
     if (holding) fight.applyInput({ type: "hold", holding: true }, 0);
     let originMs = hookedAtMs;
@@ -40,15 +40,17 @@ export function createFightRun(canvas, hookedAtMs, deadlineMs, holding, onChange
             // The writer can become free after the deadline but before the next animation frame.
             onYankWindow?.(yankReady ? Math.min(deadlineMs, originMs + fight.yankEndsAtMs) : null);
         }
-        if (changedCue || step !== lastStep) {
-            drawBackground(ctx);
-            drawFightSignal(ctx, fight, step);
-            lastStep = step;
-        }
+        if (changedCue || step !== lastStep || backgroundChanged?.()) redraw(step);
         if (changedCue || previousDistance !== fight.distance || pull !== null) {
             lastInstruction = instruction;
             onChange(null, fight.distance, instruction, pull);
         }
+    }
+
+    function redraw(step = fightAnimationStep(fight, motion.matches)) {
+        drawBackground(ctx);
+        drawFightSignal(ctx, fight, step);
+        lastStep = step;
     }
 
     function dispose() {
@@ -109,6 +111,7 @@ export function createFightRun(canvas, hookedAtMs, deadlineMs, holding, onChange
     present(fight.distance);
     frameId = requestAnimationFrame(frame);
     return {
+        redraw,
         input: (event, receivedAtMs) => advance(receivedAtMs, event),
         dispose,
     };

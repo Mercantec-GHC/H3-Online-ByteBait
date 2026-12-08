@@ -54,6 +54,11 @@ The weather line below **Level progress** shows the spot’s city and **Day** or
 You can start the meter while the game fetches the weather. **Last known weather**
 shows the time of the last available observation in UTC. If the weather is unavailable,
 keep fishing or choose **Retry weather** to update the reading during play.
+Both levels use the same local landscape. Night darkens it, rain adds falling drops,
+wind ripples the water and storm brings low clouds and breaking waves. A dry storm
+can appear without rain. The meter, float and fight cues appear in front of the
+weather. Pausing the meter freezes the picture. With reduced motion enabled, the
+weather stays still throughout play. Practice and the home cards use clear daylight.
 
 After a hook or fight, **Cast again** starts the meter on the same level. To change
 spots, choose **Back to home** next to **Casting meter**. The cards reload your
