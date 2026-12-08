@@ -3,24 +3,23 @@
  * input can use the same timeline without depending on the rendering frame rate.
  */
 const nibbleMs = 800;
-const pauseAfterNibbleMs = 900;
-const phases = [
-    { state: "waiting", durationMs: 1500 },
-    { state: "nibble", durationMs: nibbleMs },
-    { state: "waiting", durationMs: pauseAfterNibbleMs },
-    { state: "nibble", durationMs: nibbleMs },
-    { state: "waiting", durationMs: pauseAfterNibbleMs },
-    { state: "bite", durationMs: 1500 },
-];
-
-export const hookDurationMs = phases.reduce((total, phase) => total + phase.durationMs, 0);
 
 /**
  * Creates an independent attempt. Call update(elapsedMs) to read the phase or
  * hook(elapsedMs) to apply a pull. Both take milliseconds since this attempt
  * started and return its current state. Its first outcome lasts for the cast.
  */
-export function createHookAttempt() {
+export function createHookAttempt(biteWaitScale = 1, biteWindowScale = 1) {
+    const pauseMs = 900 * biteWaitScale;
+    const phases = [
+        { state: "waiting", durationMs: 1500 * biteWaitScale },
+        { state: "nibble", durationMs: nibbleMs },
+        { state: "waiting", durationMs: pauseMs },
+        { state: "nibble", durationMs: nibbleMs },
+        { state: "waiting", durationMs: pauseMs },
+        { state: "bite", durationMs: 1500 * biteWindowScale },
+    ];
+    const durationMs = phases.reduce((total, phase) => total + phase.durationMs, 0);
     let outcome = null;
 
     function update(elapsedMs) {
@@ -49,5 +48,5 @@ export function createHookAttempt() {
         return outcome ?? state;
     }
 
-    return { update, hook };
+    return { durationMs, update, hook };
 }

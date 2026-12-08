@@ -1,26 +1,27 @@
-// Exercise the home page and game in Chrome with controlled account and progression responses.
+// Exercise the home page and game in Chrome with controlled account, progression and weather responses.
 const assert = require("node:assert/strict");
 const { before, after, test } = require("node:test");
 const { chromium } = require("playwright-core");
 const { tabTo } = require("./keyboard.cjs");
+const { skyBrightness, checkSceneWeather, shoreline, checkShoreline, checkClearLandscape, captureWeather } = require("./weather-pixels.cjs");
 
 const home = `http://localhost:${process.env.BYTEBAIT_TEST_PORT ?? 5173}/`;
 const player = { id: "c99bd18c-6e24-441b-a18e-d98fe21f23cb", userName: "angler", roles: [], money: 0 };
 const spots = [
-    { name: "Nordborg Sø", ids: [1, 42], targets: [5, 5], water: [73, 122, 128] },
-    { name: "Gudenåen", ids: [3, 4], targets: [7, 8], water: [54, 92, 101] },
-    { name: "Ringkøbing Havn", ids: [5, 6], targets: [10, 10], water: [66, 108, 112] },
-    { name: "Open sea off Vejle", ids: [7, 72], targets: [12, 13], water: [49, 92, 117] },
+    { name: "Nordborg Sø", city: "Nordborg", ids: [1, 42], targets: [5, 5], water: [73, 122, 128] },
+    { name: "Gudenåen", city: "Silkeborg", ids: [3, 4], targets: [7, 8], water: [54, 92, 101] },
+    { name: "Ringkøbing Havn", city: "Ringkøbing", ids: [5, 6], targets: [10, 10], water: [66, 108, 112] },
+    { name: "Open sea off Vejle", city: "Vejle", ids: [7, 72], targets: [12, 13], water: [49, 92, 117] },
 ];
 let browser;
 before(async () => { browser = await chromium.launch({ channel: "chrome" }); });
 after(async () => { await browser?.close(); });
 
 function lanes(experienced) {
-    return spots.map(({ name, ids, targets }, i) => {
+    return spots.map(({ name, city, ids, targets }, i) => {
         const unlocked = experienced || i === 0;
         return {
-            number: i + 1, name, unlocked,
+            id: i + 1, number: i + 1, name, city, unlocked,
             levels: ids.map((id, j) => {
                 const completed = experienced && (i < 3 || j === 0);
                 return {
@@ -32,7 +33,17 @@ function lanes(experienced) {
     });
 }
 
-async function openHome(t, { signedIn = true, width = 1280, handleLanes, handleMe } = {}) {
+function observation(laneId, city, changes = {}) {
+    return {
+        laneId, city, temperature: 7, windSpeed: 3, windGusts: 4, precipitation: 0, weatherCode: 0,
+        isDay: true, observedAt: "2026-12-08T10:00:00Z", stale: false,
+        effects: { windy: false, rain: false, storm: false, greenZoneScale: 1,
+            biteWaitScale: 1, biteWindowScale: 1, fightStrength: 1 },
+        ...changes,
+    };
+}
+
+async function openHome(t, { signedIn = true, width = 1280, handleLanes, handleMe, handleWeather } = {}) {
     const page = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 720 } });
     t.after(() => page.close());
     const errors = [];
@@ -55,6 +66,11 @@ async function openHome(t, { signedIn = true, width = 1280, handleLanes, handleM
         return route.fulfill({ status: 204 });
     });
     await page.route("**/api/lanes", handleLanes ?? (route => route.fulfill({ json: lanes(false) })));
+    await page.route("**/api/lanes/*/weather", handleWeather ?? (route => {
+        const id = Number(new URL(route.request().url()).pathname.split("/")[3]);
+        const spot = spots[id - 1];
+        return route.fulfill(spot ? { json: observation(id, spot.city) } : { status: 404 });
+    }));
     await page.goto(home);
     return page;
 }
@@ -79,6 +95,230 @@ async function checkWater(canvas, rgb) {
         return rgb.every((value, i) => pixel[i] === value) && pixel[3] === 255;
     }, { element: await canvas.elementHandle(), rgb }, { timeout: 5000 });
 }
+
+test("a late Silkeborg night darkens the scene during the same meter run", async t => {
+    const pending = Promise.withResolvers();
+    let lookups = 0;
+    const page = await openHome(t, {
+        handleLanes: route => route.fulfill({ json: lanes(true) }),
+        handleWeather: route => { lookups++; pending.resolve(route); },
+    });
+    await picker(page).getByRole("link", { name: "Gudenåen, Replay level 1" }).click();
+    await page.getByRole("button", { name: "Start meter" }).click();
+    await page.getByText("Meter running.", { exact: true }).waitFor();
+    const canvas = page.locator("#game-canvas");
+    const daylight = await skyBrightness(canvas);
+    const night = observation(2, "Silkeborg", { isDay: false });
+    await (await pending.promise).fulfill({ json: night });
+    await page.getByText("Silkeborg · Night", { exact: true }).waitFor();
+    await checkSceneWeather(canvas, night);
+    assert.ok(await skyBrightness(canvas) < daylight * 0.55, "the visible sky darkens after the night observation");
+    assert.ok(await page.getByText("Meter running.", { exact: true }).isVisible());
+    assert.equal(lookups, 1);
+});
+
+test("opening a Gudenåen level requests Silkeborg weather by lane ID", async t => {
+    const progress = lanes(true);
+    const silkeborg = progress.find(lane => lane.city === "Silkeborg");
+    silkeborg.levels[0].id = 43;
+    const page = await openHome(t, { handleLanes: route => route.fulfill({ json: progress }) });
+
+    const expected = "GET /api/lanes/2/weather";
+    const observed = [];
+    await page.route(url => url.pathname.startsWith("/api/") && url.pathname.endsWith("/weather"), route => {
+        const request = route.request();
+        const lookup = request.method() + " " + new URL(request.url()).pathname;
+        observed.push(lookup);
+        if (lookup !== expected) return route.fulfill({ status: 404 });
+        return route.fulfill({ json: observation(2, "Silkeborg") });
+    });
+
+    await picker(page).getByRole("link", { name: "Gudenåen, Replay level 1", exact: true }).click();
+    await page.getByRole("heading", { name: "Gudenåen · Level 1", exact: true }).waitFor();
+    await page.getByText("Meter ready.", { exact: true }).waitFor();
+    assert.equal(page.url(), home + "game?levelId=43");
+    await page.getByText("Silkeborg · Day", { exact: true }).waitFor();
+    assert.deepEqual(observed, [expected]);
+});
+
+test("both levels of each spot use their parent lane ID and show the reported day or night", async t => {
+    const progress = lanes(true);
+    // Keep scene number, level ID and weather ID distinct, even for the first spot.
+    for (const lane of progress) lane.id += 20;
+    const requests = [];
+    const page = await openHome(t, {
+        handleLanes: route => route.fulfill({ json: progress }),
+        handleWeather: route => {
+            const request = route.request();
+            const path = new URL(request.url()).pathname;
+            requests.push(request.method() + " " + path);
+            const lane = progress.find(lane => path === `/api/lanes/${lane.id}/weather`);
+            if (!lane) return route.fulfill({ status: 404 });
+            return route.fulfill({ json: observation(lane.id, lane.city, { isDay: lane.number % 2 === 1 }) });
+        },
+    });
+    const expected = [];
+    for (const lane of progress) {
+        for (const level of lane.levels) {
+            await picker(page).locator(`a[href="/game?levelId=${level.id}"]`).click();
+            await page.getByText(`${lane.city} · ${lane.number % 2 === 1 ? "Day" : "Night"}`, { exact: true }).waitFor();
+            await checkSceneWeather(page.locator("#game-canvas"), observation(lane.id, lane.city, { isDay: lane.number % 2 === 1 }));
+            expected.push(`GET /api/lanes/${lane.id}/weather`);
+            assert.deepEqual(requests, expected);
+            await page.getByRole("link", { name: "Back to home" }).click();
+        }
+    }
+});
+
+test("weather is only requested after both unlock checks", async t => {
+    const calls = [];
+    const progress = lanes(false);
+    progress[1].levels[0].unlocked = true; // Its parent lane is still locked.
+    const page = await openHome(t, {
+        handleLanes: route => route.fulfill({ json: progress }),
+        handleWeather: route => { calls.push(route.request().url()); return route.fulfill({ status: 404 }); },
+    });
+    await picker(page).getByRole("link").first().waitFor();
+    await practice(page).click();
+    await page.getByText("Meter ready.", { exact: true }).waitFor();
+    for (const [id, message] of [[42, "This level is locked."], [3, "This level is locked."], [99, "Level not found."]]) {
+        await page.goto(home + "game?levelId=" + id);
+        await page.getByText(message, { exact: true }).waitFor();
+    }
+    assert.deepEqual(calls, []);
+});
+
+test("the meter runs during a weather outage and a keyboard retry restores only the observation", async t => {
+    const first = Promise.withResolvers();
+    const retry = Promise.withResolvers();
+    let weatherCalls = 0;
+    let laneCalls = 0;
+    const page = await openHome(t, {
+        width: 390,
+        handleLanes: route => { laneCalls++; return route.fulfill({ json: lanes(true) }); },
+        handleWeather: route => { (++weatherCalls === 1 ? first : retry).resolve(route); },
+    });
+    const casts = [];
+    page.on("request", r => { if (new URL(r.url()).pathname === "/api/casts") casts.push(r.method()); });
+    await picker(page).getByRole("link", { name: "Gudenåen, Replay level 1" }).click();
+    await page.getByText("Loading weather…").waitFor();
+    const meter = page.getByText("Meter running.", { exact: true });
+    await page.getByRole("button", { name: "Start meter" }).click();
+    await meter.waitFor();
+    await (await first.promise).fulfill({ status: 503 });
+    await page.getByText("Silkeborg · Weather unavailable", { exact: true }).waitFor();
+    await checkWater(page.locator("#game-canvas"), spots[1].water);
+    const button = page.getByRole("button", { name: "Retry weather" });
+    await tabTo(page, button);
+    await page.keyboard.press("Enter");
+    await page.getByText("Loading weather…").waitFor();
+    assert.equal(await button.count(), 0);
+    await (await retry.promise).fulfill({ json: observation(2, "Silkeborg", {
+        isDay: false, stale: true, observedAt: "2026-12-07T22:15:00+01:00",
+    }) });
+    await page.getByText("Silkeborg · Night", { exact: true }).waitFor();
+    await page.getByText(/Last known weather \(2026-12-07 21:15 UTC\)/).waitFor();
+    await checkSceneWeather(page.locator("#game-canvas"), observation(2, "Silkeborg", { isDay: false }));
+    assert.ok(await meter.isVisible());
+    assert.equal(laneCalls, 2, "only the home and game look up the lanes");
+    assert.equal(weatherCalls, 2);
+    assert.deepEqual(casts, []);
+});
+
+for (const [label, fail] of [
+    ["404", route => route.fulfill({ status: 404 })],
+    ["network failure", route => route.abort("failed")],
+    ["missing day flag", route => route.fulfill({ json: observation(1, "Nordborg", { isDay: undefined }) })],
+    ["missing weather flags", route => route.fulfill({ json: observation(1, "Nordborg", { effects: {} }) })],
+    ["another lane", route => route.fulfill({ json: observation(2, "Silkeborg") })],
+]) {
+    test(`the player can fish and retry after a weather response with ${label}`, async t => {
+        const page = await openHome(t, { handleWeather: fail });
+        await picker(page).getByRole("link").first().click();
+        await page.getByText("Nordborg · Weather unavailable", { exact: true }).waitFor();
+        assert.ok(await page.getByRole("button", { name: "Retry weather" }).isEnabled());
+        await page.getByRole("button", { name: "Start meter" }).click();
+        await page.getByText("Meter running.", { exact: true }).waitFor();
+    });
+}
+
+test("a delayed Silkeborg night cannot replace Vejle day after changing spots", async t => {
+    const river = Promise.withResolvers();
+    const page = await openHome(t, {
+        handleLanes: route => route.fulfill({ json: lanes(true) }),
+        handleWeather: route => {
+            if (new URL(route.request().url()).pathname === "/api/lanes/2/weather") return river.resolve(route);
+            return route.fulfill({ json: observation(4, "Vejle") });
+        },
+    });
+    await picker(page).getByRole("link", { name: "Gudenåen, Replay level 1" }).click();
+    await page.getByText("Loading weather…").waitFor();
+    const pending = await river.promise;
+    const cancelled = page.waitForEvent("requestfailed", r => r === pending.request());
+    await page.getByRole("link", { name: "Back to home" }).click();
+    await picker(page).getByRole("link", { name: "Open sea off Vejle, Play level 2" }).click();
+    const current = page.getByText("Vejle · Day", { exact: true });
+    await current.waitFor();
+    await pending.fulfill({ json: observation(2, "Silkeborg", { isDay: false }) });
+    await cancelled;
+    await page.getByRole("button", { name: "Start meter" }).click();
+    await page.getByText("Meter running.", { exact: true }).waitFor();
+    assert.ok(await current.isVisible());
+    await checkWater(page.locator("#game-canvas"), spots[3].water);
+    assert.equal(await page.getByText("Silkeborg · Night", { exact: true }).count(), 0);
+});
+
+for (const width of [1280, 390]) {
+    test(`all landscapes show clear day, night and storm at ${width}px`, async t => {
+        const open = lanes(true);
+        let current;
+        const page = await openHome(t, { width,
+            handleLanes: route => route.fulfill({ json: open }),
+            handleWeather: route => route.fulfill({ json: current }),
+        });
+        for (const lane of open) {
+            const link = picker(page).locator(`a[href="/game?levelId=${lane.levels[0].id}"]`);
+            const card = picker(page).getByRole("listitem").filter({ hasText: lane.name }).locator("canvas");
+            await checkWater(card, spots[lane.number - 1].water);
+            const reference = await shoreline(card);
+            const preview = await card.elementHandle();
+            for (const sky of ["day", "night", "storm"]) {
+                current = observation(lane.id, lane.city, { isDay: sky === "day" });
+                if (sky === "storm") Object.assign(current.effects, { rain: true, windy: true, storm: true });
+                await checkWater(card, spots[lane.number - 1].water);
+                await link.click();
+                await page.getByText("Meter ready.", { exact: true }).waitFor();
+                await page.getByText(lane.city + (current.isDay ? " · Day" : " · Night"), { exact: true }).waitFor();
+                const canvas = page.locator("#game-canvas");
+                await checkSceneWeather(canvas, current);
+                await checkShoreline(canvas, reference);
+                if (sky === "day") await checkClearLandscape(canvas, preview);
+                await captureWeather(canvas, `lane-${lane.id}-${width}-${sky}`);
+                await page.getByRole("link", { name: "Back to home" }).click();
+            }
+            await preview.dispose();
+        }
+        await practice(page).click();
+        await page.getByText("Meter ready.", { exact: true }).waitFor();
+        await checkWater(page.locator("#game-canvas"), spots[0].water);
+    });
+}
+
+test("the river renders rain, wind and a dry storm independently", async t => {
+    const weather = observation(2, "Silkeborg");
+    const page = await openHome(t, {
+        handleLanes: route => route.fulfill({ json: lanes(true) }),
+        handleWeather: route => route.fulfill({ json: weather }),
+    });
+    for (const flag of ["rain", "windy", "storm"]) {
+        weather.effects[flag] = true;
+        await picker(page).getByRole("link", { name: "Gudenåen, Replay level 1" }).click();
+        await page.getByText("Silkeborg · Day", { exact: true }).waitFor();
+        await checkSceneWeather(page.locator("#game-canvas"), weather);
+        await page.getByRole("link", { name: "Back to home" }).click();
+        weather.effects[flag] = false;
+    }
+});
 
 test("Nordborg offers replay and play together and rechecks an increased target on reload", async t => {
     const progress = lanes(false);

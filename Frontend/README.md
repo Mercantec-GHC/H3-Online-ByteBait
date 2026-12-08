@@ -59,6 +59,38 @@ The [lane API contract](../docs/api-contract.md#baner-og-niveauer-s32--backend-l
 
 ![Nordborg Sø offers Replay level 1 at 5/5 fish and Play level 2 at 2/5. Both levels at each of the other three spots are locked.](../docs/screenshots/fishing-spots.png)
 
+### Weather at the fishing spot
+
+After the game checks access to the selected level, it requests the weather for the parent lane.
+Both levels on Gudenåen use Silkeborg's weather. The Chrome test opens `/game?levelId=43`
+with controlled level data and checks for one `GET /api/lanes/2/weather`.
+
+The line below **Level progress** shows the city and **Day** or **Night**. Rain adds falling
+drops, wind ripples the water, and storm brings low clouds and breaking waves. A dry storm
+can appear without rain. The needle, float and fight cues are drawn in front of the weather.
+Pausing the meter freezes the scene. With reduced motion enabled, the weather stays still
+throughout play. Practice and the home cards use clear daylight.
+
+| Clear day on Gudenåen | Bite during a storm at night on the same river |
+| --- | --- |
+| ![Casting meter above the river in daylight](../docs/screenshots/gudenaa-weather-day.png) | ![Two bite rings visible on the dark river below the rain](../docs/screenshots/gudenaa-weather-storm-night.png) |
+
+Both images come from Chrome with controlled weather responses. The lane observation sets the
+[green zone width](#casting-meter) when the meter starts. Once a level cast is saved, its
+own receipt sets the [waits and bite window](#hooking-a-fish-on-game).
+
+You can start the meter while the weather loads. **Last known weather** shows the time
+of a cached observation in UTC and the scene uses that observation. If the lookup fails,
+the game shows **Weather unavailable** and uses clear daylight. Choose **Retry weather**
+to fetch it again during play. Switching spots starts a lookup for the new lane.
+
+To check a level in Chrome with the local HTTPS API and an Oplà, sign in, select an open
+level and check the city above the canvas. Choose **Connect USB**, complete the grip
+calibration if prompted and start the meter. Check that the five LEDs follow the needle.
+Cast, then pull when the float disappears and two rings appear. Land the fish, check
+that **Level progress** increases and choose **Cast again** to restart the meter.
+See the [Chrome tests](#cast-saving-tests-in-chrome) to reproduce wind, storm or a weather outage.
+
 ## Accounts
 
 The bar at the top shows who is signed in, with **Sign in** and **Create account** or
@@ -149,7 +181,19 @@ returns to the home page and loads the levels you can currently play.
 | ![Black needle in the green zone above Nordborg Sø](../docs/screenshots/nordborg-meter.png) | ![Red and white float on the lake, with both hands on the rod](../docs/screenshots/nordborg-float.png) |
 
 The black needle starts at rest on the left. Choose **Start meter** to sweep across the arc
-in two seconds and back in two more. Each pass through the green zone lasts 400 ms.
+in two seconds and back in two more. Wind narrows the green zone symmetrically on a level.
+
+| Lane weather factor (`effects.greenZoneScale`) | Green starts at | Green ends at (exclusive) | Time in green per pass |
+| --- | --- | --- | --- |
+| 1 (calm) | 40% | 60% | 400 ms |
+| 0.75 (windy) | 42.5% | 57.5% | 300 ms |
+| 0.5 (strong wind) | 45% | 55% | 200 ms |
+
+The ready meter uses the latest observation, including **Last known weather**. Practice,
+unavailable weather and a missing or unknown factor use the calm width. Once the meter
+starts, its bands stay fixed for that attempt. A later observation takes effect when the
+next attempt starts, either automatically or after **Cast again**.
+
 **Pause meter** freezes the needle. **Resume meter** continues in the same direction.
 The meter waits for manual start even with reduced motion enabled. Switching tabs freezes
 a running needle until the game is visible again. Returning to the game after leaving the
@@ -164,16 +208,16 @@ between visible animation-frame timestamps to move and draw the needle. Removing
 cancels its frame and releases its listener and observer.
 
 The 320 × 180 drawing buffer scales with the page. The arc is centered at (160, 138),
-with a radius of 96 pixels and a 16-pixel stroke. Reading from left to right, the five equal
-segments are red, yellow, green, yellow and red. The same zone boundaries drive the painting
-and `getZone(position)`, which takes a number from 0 to 1 and returns the lowercase zone name.
-At a boundary the zone on the right applies, so 0.4 is green, 0.6 is yellow and 1 is red.
+with a radius of 96 pixels and a 16-pixel stroke. The red bands occupy the outer 20% on each
+side. Yellow fills the space between red and green. At a boundary the color on the right
+applies in either direction. The same bands determine each frame’s painted arc, LED color
+and recorded zone.
 
 ### Reading the needle history
 
 `readMeterAt(canvas, targetMs)` returns `{ position, zone, frameTimestampMs }` for the last
 frame drawn at or before `targetMs`. Both timestamps are milliseconds on the page's
-`performance.now()` clock. Each frame is recorded immediately after its needle is drawn.
+`performance.now()` clock. Each frame records its zone immediately after its needle is drawn.
 For example, if a green frame is drawn at 1180 ms and a yellow frame at 1220 ms, a lookup
 for 1210 ms returns green with `frameTimestampMs` equal to 1180.
 
@@ -291,18 +335,21 @@ USB latency probes continue during the requests.
 In practice mode a 201 starts the fishing clock when the page is visible. For a level cast,
 the receipt must also contain the fish for that level. Only one cast owns the canvas.
 During each 800 ms nibble only the red tip is visible. A pull then shows **Fish scared away**.
-When the tip disappears and two rings appear, a pull hooks the fish. Below are the
-times on the visible fishing clock. Each new phase starts at its listed time.
+When the tip disappears and two rings appear, a pull hooks the fish. Each level cast gets
+its timing from the `weatherEffects` in its own receipt. In rain, `biteWaitScale` of 0.5
+halves the first wait and both pauses. A `biteWindowScale` of 1.25 extends the bite
+from 1,500 to 1,875 ms. Each missing or unknown numeric factor defaults to 1.
+Practice uses normal timing. Each phase begins at the listed time on the visible fishing clock.
 
-| Time from start | Float | Result of a USB pull |
-| --- | --- | --- |
-| 0 ms | Resting on the surface | Keep waiting |
-| 1,500 ms | First nibble | Fish scared away |
-| 2,300 ms | Resting on the surface | Keep waiting |
-| 3,200 ms | Second nibble | Fish scared away |
-| 4,000 ms | Resting on the surface | Keep waiting |
-| 4,900 ms | Underwater, two rings visible | Start the fight on the selected level. In Practice, show **Fish hooked**. |
-| 6,400 ms | Bite ends | Fish escaped if still unresolved |
+| Normal | Rain | Float | Result of a USB pull |
+| --- | --- | --- | --- |
+| 0 ms | 0 ms | Resting on the surface | Keep waiting |
+| 1,500 ms | 750 ms | First nibble | Fish scared away |
+| 2,300 ms | 1,550 ms | Resting on the surface | Keep waiting |
+| 3,200 ms | 2,000 ms | Second nibble | Fish scared away |
+| 4,000 ms | 2,800 ms | Resting on the surface | Keep waiting |
+| 4,900 ms | 3,250 ms | Underwater, two rings visible | Start the fight on the selected level. In Practice, show **Fish hooked**. |
+| 6,400 ms | 5,125 ms | Bite ends | Fish escaped if still unresolved |
 
 Open `/game` for **Practice mode**. It omits `levelId` from the POST and allows the full
 hook sequence for a signed-in player. Open `/game?levelId=<id>` with the ID of an
@@ -329,9 +376,10 @@ result stays visible until the next scored cast. In Practice, a successful hook 
 **Fish hooked** until **Cast again**. The LEDs stay off throughout
 saving, nibbles and the bite.
 
-Switching tabs pauses the float. On return, the remaining cadence must fit within the
-firmware's 60-second motion window, measured from receipt of the original
-throw. Otherwise the game shows **Controller motion window expired. Cast again.**
+Switching tabs pauses the float. When the confirmed cast starts or resumes in a visible
+tab, its remaining phases must fit within the firmware's 60-second motion window,
+measured from receipt of the original throw. An exact fit allows play to continue.
+If time is short the game shows **Controller motion window expired. Cast again.**
 and restarts the meter. If the port disconnects or its 15-second heartbeat expires,
 the game discards the active cast. Choose **Connect USB** to reconnect.
 
@@ -549,8 +597,9 @@ The scenes share the same cork-handled rod, hands and float signals.
 
 ![Float on the open sea off Vejle with the wooded cliffs of Trelde Næs on the right](../docs/screenshots/vejle-float.png)
 
-This test page runs the game's hook rules and canvas renderer with simulated input. It runs independently
-of the Blazor host, API and USB controller. Stop the local server with Ctrl+C.
+This test page runs the game's hook rules and canvas renderer with simulated input. It uses
+clear daylight and the normal bite timing on every spot. It runs independently of the Blazor
+host, API and USB controller. Stop the local server with Ctrl+C.
 
 1. Choose **Simulate cast**. The red tip and pale body float above the water. At each of two nibbles only the tip remains visible, then the body rises again.
 2. Choose **Simulate hook** when the float disappears and two rings appear. Expect **Fish hooked**. A pull during a nibble shows **Fish scared away**. Letting the rings disappear shows **Fish escaped**.
@@ -585,10 +634,28 @@ node --test Frontend/ByteBait.Client.Tests/browser/cast-saving.test.cjs
 node --test Frontend/ByteBait.Client.Tests/browser/fishing-spots.test.cjs
 ```
 
+For a focused weather check, use the same standalone client and browser setup. These
+two commands cover the lane lookup, a failed lookup and retry, storm at night on all
+four spots, and throws delivered after the needle crosses a green boundary.
+
+```powershell
+node --test --test-name-pattern "weather by lane ID|weather outage|both levels of each spot" Frontend/ByteBait.Client.Tests/browser/fishing-spots.test.cjs
+node --test --test-name-pattern "storm night at|before a delayed USB throw|a rain receipt" Frontend/ByteBait.Client.Tests/browser/cast-saving.test.cjs
+```
+
 The home page tests use controlled progress for a new and an experienced player.
 They open both levels on all four cards with a mouse and keyboard, compare the
 thumbnails to the game scenes and check the counts after a target change and reload.
 They also cover locked links, retry, sign-in, sign-out and late responses during navigation.
+Controlled weather responses cover day, night, an older observation and an outage.
+The tests keep the meter running through a weather retry and switch spots during a pending lookup.
+A dry lane with a delayed rain receipt shows two rings at 3,500 ms. A simulated USB
+pull hooks that cast's fish. At the same time on a new cast with a legacy receipt,
+only the red tip is showing and a pull scares the fish away.
+At each wind factor, Chrome samples the painted arc and checks the simulated LED color at
+the trigger. It delivers the throw 260 ms later, after the needle crosses a green boundary,
+and compares the posted zone and timestamp with the trigger. A late observation is also
+tested while running and paused, through automatic restart and **Cast again**.
 One cast test follows the visible links from home to Ringkøbing Havn, through both
 nibbles, the bite and **Cast again**, then back home to Gudenåen. It checks that the
 new USB session starts at zero throws and that each throw posts its own level ID once.
@@ -631,7 +698,11 @@ node --test --test-name-pattern "the API rejects|real API|real level endpoint" F
 Chrome opens the API-hosted game at `https://localhost:7172`
 (override the port with `BYTEBAIT_TEST_PORT`). The tests create temporary players via
 `/api/account/register`. Registration signs the player in using the same cookie jar as
-the game. Chrome checks anonymous and stale-token rejections, one POST per scored
+the game. The Nordborg weather test compares the displayed day or night with the
+response received by Chrome and checks that the meter stays ready if the API returns 503.
+A separate level-one cast uses controlled strong wind and a simulated USB throw. Chrome
+checks that the real API saves the yellow trigger zone after the needle has reached green.
+Chrome checks anonymous and stale-token rejections, one POST per scored
 throw, and the cast ID and fish that reach Blazor after a real 201. The tests print
 the cast IDs for comparison with PostgreSQL. The catch tests play a win and a loss
 on each Nordborg level with a fresh player for each test. The level-two test first

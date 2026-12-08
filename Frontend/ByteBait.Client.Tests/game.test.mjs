@@ -288,6 +288,51 @@ function assertNeedleAt(canvas, position) {
     }
 }
 
+// Hit the exact boundary in milliseconds going both ways, including the first frame after crossing it.
+for (const [scale, greenStartMs, greenEndMs] of [[1, 800, 1200], [0.75, 850, 1150], [0.5, 900, 1100]]) {
+    test(`wind scale ${scale} draws, reports and remembers both green boundaries on both sweeps`, t => {
+        const browser = createBrowser(t);
+        const { canvas } = browser;
+        meter.initialize(canvas);
+        meter.setGreenZoneScale(canvas, scale);
+        let live;
+        meter.subscribeZone(canvas, zone => { live = zone; });
+        meter.start(canvas);
+        browser.runFrame(0);
+        for (const returning of [false, true]) {
+            const boundaries = returning ? [greenEndMs, greenStartMs] : [greenStartMs, greenEndMs];
+            for (const boundary of boundaries) {
+                for (const offset of [-1, 0, 1]) {
+                    const time = (returning ? 4000 - boundary : boundary) + offset;
+                    const positionMs = returning ? 4000 - time : time;
+                    const expected = positionMs >= greenStartMs && positionMs < greenEndMs ? "green" : "yellow";
+                    browser.runFrame(time);
+                    assertNeedleAt(canvas, positionMs / 2000);
+                    const greenArc = canvas.context.strokes.at(-4);
+                    assert.equal(greenArc.color, "#60bd82");
+                    assert.deepEqual(greenArc.path[0].slice(3), [greenStartMs, greenEndMs].map(ms => Math.PI * (1 + ms / 2000)));
+                    assert.equal(live, expected);
+                    assert.equal(meter.readMeterAt(canvas, time).zone, expected);
+                }
+            }
+        }
+    });
+}
+
+test("unknown and missing wind factors use calm bands independently of another meter", t => {
+    const browser = createBrowser(t);
+    const canvases = [browser.canvas, browser.createCanvas(), browser.createCanvas()];
+    const factors = [0.5, 0.9, undefined];
+    for (const [i, canvas] of canvases.entries()) {
+        const game = createFishingGame(canvas, { async invokeMethodAsync() {} });
+        game.setWeather(true, false, true, false, factors[i]);
+        game.start();
+    }
+    browser.runFrame(0);
+    browser.runFrame(860);
+    assert.deepEqual(canvases.map(canvas => meter.readMeterAt(canvas, 860).zone), ["yellow", "green", "green"]);
+});
+
 /** Exercise the same byte stream, active canvas and meter module that are wired together on /game. */
 async function startUsbMeter(t, onWrite, onGameState = () => {}) {
     const browser = createBrowser(t);
@@ -383,6 +428,35 @@ test("a new throw drops red and yellow still waiting after a catch, but keeps th
     await settleCallbacks();
     assert.deepEqual(ledLines(usb), ["LED:RED\n", "LED:OFF\n", "LED:GREEN\n", "LED:OFF\n"]);
 });
+
+for (const lateMs of [0, 1]) {
+    test(`a paused rain cast resumes with its remaining time minus ${lateMs} ms available`, t => {
+        const browser = createBrowser(t);
+        const states = [];
+        const game = createFishingGame(browser.canvas, { async invokeMethodAsync(method, phase, outcome) {
+            states.push([phase, outcome]);
+        } });
+        const id = game.beginCast(0);
+        browser.setTime(2500); // Server time consumes the rod window but none of the float's cadence.
+        game.finishSave(id, true, { castId: 325, fightStrength: 1 }, 0.5, 1.25);
+        browser.runFrame(3250);
+        assert.match(browser.canvas.label, /Only the red tip/);
+        browser.setHidden(true);
+        browser.setTime(55625 + lateMs); // 750 ms visible, 4375 ms still needed.
+        browser.setHidden(false);
+        if (lateMs) {
+            assert.deepEqual(states.at(-1), ["running", "expired"]);
+            assert.equal(browser.canvas.label, "Casting meter");
+        } else {
+            assert.match(browser.canvas.label, /Only the red tip/);
+            browser.runFrame(59999);
+            assert.match(browser.canvas.label, /Two rings/);
+            game.hook(59999);
+            assert.equal(states.at(-1)[0], "fighting");
+        }
+        game.dispose();
+    });
+}
 
 test("resuming at the rod deadline ends the fight as lost once, without a second blue", t => {
     // This checks the game deadline independently of the port's 15-second heartbeat.

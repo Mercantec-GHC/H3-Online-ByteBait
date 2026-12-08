@@ -6,6 +6,7 @@ const { chromium } = require("playwright-core");
 const { tabTo } = require("./keyboard.cjs");
 const { readSignal, openWater, waiting, nibble, bite } = require("./float-pixels.cjs");
 const { assertSceneDetails, harbour, sea } = require("./scene-pixels.cjs");
+const { checkSceneWeather, shoreline, checkShoreline, captureWeather, movingMarks, needleBand } = require("./weather-pixels.cjs");
 
 const realDatabase = process.env.BYTEBAIT_TEST_CAST_DATABASE === "1";
 const port = Number(process.env.BYTEBAIT_TEST_PORT ?? (realDatabase ? 7172 : 5173));
@@ -19,9 +20,10 @@ const lanesUrl = new URL("/api/lanes", gameUrl).href;
 // An already progressed player can reach each scene. The real API tests use the player's actual unlocks.
 function playableLanes({ riverLevel = 3, harbourLevel = 5, seaLevel = 7 } = {}) {
     const names = ["Nordborg Sø", "Gudenåen", "Ringkøbing Havn", "Open sea off Vejle"];
+    const cities = ["Nordborg", "Silkeborg", "Ringkøbing", "Vejle"];
     const targets = [[5, 5], [7, 8], [10, 10], [12, 13]];
     return [[1, 2], [riverLevel, 4], [harbourLevel, 6], [seaLevel, 8]].map((ids, i) => ({
-        id: i + 1, number: i + 1, name: names[i], unlocked: true,
+        id: i + 1, number: i + 1, name: names[i], city: cities[i], unlocked: true,
         levels: ids.map((id, j) => ({
             id, number: j + 1, completed: true, unlocked: true,
             requiredFish: targets[i][j], caughtFish: targets[i][j],
@@ -30,7 +32,8 @@ function playableLanes({ riverLevel = 3, harbourLevel = 5, seaLevel = 7 } = {}) 
 }
 
 async function openGame(t, query = "", connect = true, {
-    failedMeChecks = 0, lanes = route => route.fulfill({ json: playableLanes() }), spotLink, preparePlayer, credentials,
+    failedMeChecks = 0, lanes = route => route.fulfill({ json: playableLanes() }),
+    weather = realDatabase ? null : route => route.fulfill({ status: 503 }), spotLink, preparePlayer, credentials,
 } = {}) {
     const browser = await chromium.launch({ channel: "chrome" });
     t.after(() => browser.close());
@@ -101,6 +104,7 @@ async function openGame(t, query = "", connect = true, {
         await page.route("**/api/account/opla-token", route => route.fulfill({ json: { hasToken: false, connected: false } }));
         await page.route("**/api/account/calibration", route => route.fulfill({ status: 404 }));
     }
+    if (weather) await page.route("**/api/lanes/*/weather", weather);
     if (lanes) await page.route(lanesUrl, lanes);
     if (spotLink) {
         await page.goto(new URL("/", gameUrl).href);
@@ -129,11 +133,11 @@ async function openGame(t, query = "", connect = true, {
         await visible("USB connected.");
     };
     if (connect) await connectMeter(new Date(epoch + 15000));
-    const calibrate = async () => {
+    const calibrate = async (elapsedMs = 1260) => {
         await page.clock.runFor(20);
         await page.evaluate(() => window.feedUsb(window.lastPing.replace("PING:", "PONG:")));
         await visible("Estimated one-way time: 10.0 ms");
-        await page.clock.runFor(1240);
+        await page.clock.runFor(elapsedMs - 20);
     };
     const hook = () => page.evaluate(() => window.feedUsb("HOOK\n"));
     const leds = () => page.evaluate(() => window.usbWrites.filter(line => line.startsWith("LED:")));
@@ -243,14 +247,20 @@ async function saveLevelCast(game, send, receipt) {
     await game.receipt("Cast saved.");
 }
 
+// Sample the bite at a time that distinguishes the rain and calm timelines.
+async function advanceToLevelBite(game, weatherEffects) {
+    await game.page.clock.runFor(weatherEffects?.biteWaitScale === 0.5 ? 3500 : 5400);
+    assert.deepEqual(await readSignal(game.page), bite);
+}
+
 // During the first swim, right pulls reel in 10 and left pulls let the fish gain its scaled step.
-async function finishLevelFight(game, result, fightStrength) {
+async function finishLevelFight(game, result, fightStrength, weatherEffects) {
     assert.ok(Number.isFinite(fightStrength) && fightStrength > 0, "A level cast must supply a finite positive fight strength.");
     const step = result === "caught" ? -10 : 10 * fightStrength;
     const pulls = Math.ceil(50 / Math.abs(step));
     const tilt = result === "caught" ? "TILT:R\n" : "TILT:L\n";
 
-    await game.page.clock.runFor(5050);
+    await advanceToLevelBite(game, weatherEffects);
     await game.page.evaluate(lines => window.feedUsb(lines), "HOOK\n" + tilt.repeat(pulls - 1));
     await game.receipt(`Distance: ${50 + (pulls - 1) * step}`);
     await game.visible("Fight in progress.");
@@ -476,10 +486,15 @@ test("the final catch cannot announce all spots when an earlier level is incompl
     await game.visible("Level progress: 13 / 13");
 });
 
-test("a cast rejected because the level is locked returns to the updated spot picker", async t => {
+test("a cast rejected because the level is locked returns to the updated spot picker", { timeout: 20000 }, async t => {
     const lanes = lanesAtLevel(2, 0);
-    const game = await openGame(t, "?levelId=2", true, { lanes: route => route.fulfill({ json: lanes }) });
+    const pending = Promise.withResolvers();
+    const game = await openGame(t, "?levelId=2", true, {
+        lanes: route => route.fulfill({ json: lanes }), weather: route => pending.resolve(route),
+    });
     const { page } = game;
+    const weather = await pending.promise;
+    const cancelled = page.waitForEvent("requestfailed", r => r === weather.request());
     const { send, requests } = await interceptCasts(game, 2);
     await game.calibrate();
     const cast = await send(74);
@@ -487,6 +502,9 @@ test("a cast rejected because the level is locked returns to the updated spot pi
     lanes[0].levels[1].unlocked = false;
     await cast.fulfill({ status: 409, json: { title: "Level is locked", status: 409 } });
     await game.receipt("This level is locked.");
+    await weather.fulfill({ status: 503 });
+    await cancelled;
+    assert.equal(await page.getByRole("status", { name: "Weather" }).count(), 0);
     assert.equal(await page.locator("#game-canvas").count(), 0);
     await page.getByRole("link", { name: "Choose a fishing spot" }).press("Enter");
     await game.receipt("Nordborg Sø");
@@ -708,6 +726,72 @@ for (const levelId of [1, 4]) {
         }), "Distance: 58");
     });
 }
+
+test("a rain receipt on a dry lane gives rings and a hooked fish at 3500 ms", async t => {
+    const game = await openGame(t, "?levelId=1", true, { weather: route => route.fulfill({ json: nordborgWind(1) }) });
+    const { page } = game;
+    const outcomes = await watchFishingOutcomes(page);
+    const { send } = await interceptCasts(game);
+    await game.calibrate();
+    await page.evaluate(() => { window.echoPings = true; });
+    await game.visible("Nordborg · Day");
+    const route = await send(74);
+    await page.clock.runFor(2000);
+    assert.deepEqual(await readSignal(page), waiting);
+    await game.hook();
+    await game.setHidden(true);
+    await route.fulfill({ status: 201, json: { id: 325, levelId: 1, fish: firstFish,
+        weatherEffects: { rain: true, biteWaitScale: 0.5, biteWindowScale: 1.25, fightStrength: 1.5 },
+        gear: { fightStrength: 1.2 } } });
+    await game.receipt("Cast saved.");
+    await page.clock.runFor(1000);
+    await game.setHidden(false); // The confirmed cast starts its visible clock here.
+    const signals = [];
+    for (const ms of [800, 800, 500, 800, 600]) {
+        await page.clock.runFor(ms);
+        signals.push(await readSignal(page));
+    }
+    await game.hook();
+    await page.clock.runFor(32);
+    assert.deepEqual(await outcomes(), [{ outcome: "hooked",
+        cast: { castId: 325, levelId: 1, fish: firstFish, fightStrength: 1.2 } }]);
+    assert.deepEqual(signals, [nibble, waiting, nibble, waiting, bite]);
+    await game.visible("Fight in progress.");
+    await page.evaluate(() => window.feedUsb("TILT:L\n"));
+    await game.receipt("Distance: 62");
+    game.expectCatch(325, "caught");
+    await page.evaluate(() => window.feedUsb("TILT:R\n".repeat(7)));
+    await game.receipt("Catch result saved.");
+    await game.click("Cast again");
+    await page.clock.runFor(320);
+    await saveLevelCast(game, send, { id: 326, levelId: 1, fish: secondFish });
+    await page.clock.runFor(3500);
+    assert.deepEqual(await readSignal(page), nibble);
+    await game.hook();
+    await game.receipt("Fish scared away");
+});
+
+test("each optional bite factor falls back independently across receipts", async t => {
+    const game = await openGame(t, "?levelId=1");
+    const { send } = await interceptCasts(game);
+    await game.calibrate();
+    await game.page.evaluate(() => { window.echoPings = true; });
+    await saveLevelCast(game, send, { id: 327, levelId: 1, fish: firstFish,
+        weatherEffects: { biteWaitScale: 0.5 } });
+    await game.page.clock.runFor(3500);
+    assert.deepEqual(await readSignal(game.page), bite);
+    await game.page.clock.runFor(1400); // Default bite length ends this cast at 4750 ms.
+    await game.visible("Fish escaped");
+    await game.page.clock.runFor(320);
+    await saveLevelCast(game, send, { id: 328, levelId: 1, fish: secondFish,
+        weatherEffects: { biteWaitScale: 0.75, biteWindowScale: 1.25 } });
+    await game.page.clock.runFor(3500);
+    assert.deepEqual(await readSignal(game.page), nibble);
+    await game.page.clock.runFor(3100); // Default waits and the longer bite leave both rings at 6600 ms.
+    assert.deepEqual(await readSignal(game.page), bite);
+    await game.hook();
+    await game.receipt("Fight in progress.");
+});
 
 test("a fish with strength 0.8 is still fighting at 98 after six wrong pulls and is lost on the seventh", async t => {
     const game = await openGame(t, "?levelId=1");
@@ -1027,6 +1111,196 @@ for (const [width, height] of [[1280, 720], [390, 844]]) {
             await game.receipt("Cast ended when USB disconnected.");
             assert.equal((await readFightSignal(page)).right, -1);
             assert.deepEqual(await readSceneLayers(page), nordborgMeter);
+        });
+    }
+}
+
+function nordborgWind(greenZoneScale, stale = false) {
+    return { laneId: 1, city: "Nordborg", isDay: true, observedAt: "2026-12-08T10:00:00Z",
+        stale, effects: { windy: greenZoneScale < 1, rain: false, storm: false, greenZoneScale } };
+}
+
+// Sample the middle of the painted band at a known fraction of the semicircle.
+function arcColor(canvas, position) {
+    return canvas.evaluate((el, p) => {
+        const angle = Math.PI * (1 + p);
+        const x = Math.round(160 + 96 * Math.cos(angle)), y = Math.round(138 + 96 * Math.sin(angle));
+        const [r, g, b] = el.getContext("2d").getImageData(x, y, 1, 1).data;
+        return ({ 0x000000: "needle", 0xed625d: "red", 0xf1c553: "yellow", 0x60bd82: "green" })[r * 65536 + g * 256 + b];
+    }, position);
+}
+
+test("strong wind paints 43 percent yellow before the first cast", async t => {
+    const game = await openGame(t, "?levelId=1", false, { weather: route => route.fulfill({ json: nordborgWind(0.5) }) });
+    await game.visible("Nordborg · Day");
+    await game.visible("Meter ready.");
+    const canvas = game.page.locator("#game-canvas");
+    assert.equal(await arcColor(canvas, 0.43), "yellow");
+    await game.connectMeter(new Date(Date.UTC(2026, 0, 1) + 15000));
+    await game.calibrate(880);
+    assert.equal(await arcColor(canvas, 0.43), "needle");
+    assert.equal((await game.leds()).at(-1), "LED:YELLOW");
+});
+
+// On each attempt the simulated rod waits 250 ms to measure strength and another 10 ms in transit.
+for (const [scale, leftMs, rightMs] of [[1, 800, 1200], [0.75, 850, 1150], [0.5, 900, 1100]]) {
+    for (const [edge, time, trigger, arrival] of [
+        ["left", leftMs - 140, "yellow", "green"], ["right", rightMs - 100, "green", "yellow"],
+    ]) {
+        test(`wind scale ${scale} scores the visible ${edge} edge before a delayed USB throw`, async t => {
+            const game = await openGame(t, "?levelId=1", false, {
+                weather: route => route.fulfill({ json: nordborgWind(scale, true) }),
+            });
+            const { page } = game;
+            const canvas = page.locator("#game-canvas");
+            await game.visible("Nordborg · Day");
+            await game.visible("Meter ready.");
+            // Read the ready arc just inside and outside each intended boundary, clear of antialiasing.
+            for (const [ms, color] of [[leftMs - 16, "yellow"], [leftMs + 16, "green"],
+                [rightMs - 16, "green"], [rightMs + 16, "yellow"]]) {
+                assert.equal(await arcColor(canvas, ms / 2000), color);
+            }
+            const { send } = await interceptCasts(game);
+            await game.connectMeter(new Date(Date.UTC(2026, 0, 1) + 15000));
+            await game.calibrate(time + 16); // First animation frame starts the sweep.
+            assert.equal(await needleBand(canvas), trigger);
+            assert.equal((await game.leds()).at(-1), "LED:" + trigger.toUpperCase());
+            const castAt = await page.evaluate(() => new Date(performance.timeOrigin + performance.now()).toISOString());
+            await page.clock.runFor(260);
+            assert.equal(await needleBand(canvas), arrival);
+            assert.equal((await game.leds()).at(-1), "LED:" + arrival.toUpperCase());
+            const route = await send(72);
+            assert.deepEqual(route.request().postDataJSON(), { levelId: 1, strength: 0.72, zone: trigger, castAt });
+            await route.fulfill({ status: 201, json: { id: 41, levelId: 1, fish: firstFish } });
+            await game.receipt("Cast saved.");
+        });
+    }
+}
+
+for (const paused of [false, true]) {
+    test(`wind arriving while ${paused ? "paused" : "running"} takes effect at the next attempt`, async t => {
+        const pending = Promise.withResolvers();
+        const game = await openGame(t, "?levelId=1", true, { weather: route => pending.resolve(route) });
+        const { page } = game;
+        const canvas = page.locator("#game-canvas");
+        const { send } = await interceptCasts(game);
+        await game.calibrate(400);
+        if (paused) await game.click("Pause meter");
+        await (await pending.promise).fulfill({ json: nordborgWind(0.5) });
+        await game.receipt("Nordborg · Day");
+        assert.equal(await arcColor(canvas, 0.43), "green");
+        if (paused) await game.click("Resume meter");
+        await page.clock.runFor(450);
+        // The throw still belongs to this calm attempt, even though the weather arrived before the gesture.
+        assert.equal((await game.leds()).at(-1), "LED:GREEN");
+        await page.clock.runFor(260);
+        const route = await send(72);
+        assert.equal(route.request().postDataJSON().zone, "green");
+        await route.fulfill({ status: 201, json: { id: 41, levelId: 1, fish: firstFish } });
+        await game.receipt("Cast saved.");
+        if (paused) {
+            await page.clock.runFor(6600); // Missing the bite automatically rearms the meter.
+        } else {
+            game.expectCatch(41, "caught");
+            await finishLevelFight(game, "caught", 1);
+            await game.click("Cast again");
+        }
+        await game.receipt("Meter running.");
+        assert.equal(await arcColor(canvas, 0.43), "yellow");
+    });
+}
+
+test("weather repaints a paused needle and stops with a hidden or unmounted session", async t => {
+    const pending = Promise.withResolvers();
+    const game = await openGame(t, "?levelId=1", false, { weather: route => pending.resolve(route) });
+    const { page } = game;
+    await game.visible("Meter ready.");
+    await page.clock.pauseAt(new Date(Date.UTC(2026, 0, 1) + 15000));
+    await game.click("Start meter");
+    await page.clock.runFor(1016);
+    await game.click("Pause meter");
+    const canvas = page.locator("#game-canvas");
+    const reading = { laneId: 1, city: "Nordborg", isDay: false, observedAt: "2026-12-08T22:00:00Z",
+        stale: false, effects: { windy: true, rain: true, storm: true } };
+    await (await pending.promise).fulfill({ json: reading });
+    await game.receipt("Nordborg · Night");
+    await checkSceneWeather(canvas, reading);
+    assert.deepEqual(await needleLocations(page), [false, true, false]);
+    const paused = await movingMarks(canvas);
+    await page.clock.runFor(500);
+    assert.deepEqual(await movingMarks(canvas), paused);
+    await game.click("Resume meter");
+    await page.clock.runFor(450);
+    assert.notDeepEqual(await movingMarks(canvas), paused);
+    await game.setHidden(true);
+    const hidden = await canvas.evaluate(el => el.toDataURL());
+    await page.clock.runFor(750);
+    assert.ok(await canvas.evaluate(el => el.toDataURL()) === hidden);
+    await game.setHidden(false);
+    await page.clock.runFor(300);
+    const old = await canvas.elementHandle();
+    await page.evaluate(() => Blazor.navigateTo("/game"));
+    await game.receipt("Practice mode");
+    const oldFrame = await old.evaluate(el => el.toDataURL());
+    await page.clock.runFor(750);
+    assert.ok(await old.evaluate(el => !el.isConnected && el.toDataURL()) === oldFrame);
+    assert.deepEqual(await readSceneLayers(page), nordborgMeter);
+});
+
+// Follow the same storm through the phase handoffs, sampling the actual foreground signals.
+for (const lane of playableLanes()) {
+    for (const width of [1280, 390]) {
+        test(`storm night at ${lane.city} keeps the cast and fight readable at ${width}px`, async t => {
+            const levelId = lane.levels[0].id;
+            const reading = { laneId: lane.id, city: lane.city, isDay: false, observedAt: "2026-12-08T22:00:00Z",
+                stale: false, effects: { rain: true, windy: true, storm: true } };
+            const game = await openGame(t, "?levelId=" + levelId, true, { weather: route => route.fulfill({ json: reading }) });
+            const { page } = game;
+            const canvas = page.locator("#game-canvas");
+            const reduced = width === 390;
+            await page.setViewportSize({ width, height: reduced ? 844 : 720 });
+            await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
+            await game.visible(lane.city + " · Night");
+            await checkSceneWeather(canvas, reading);
+            assert.equal(await needleBand(canvas), "red");
+            const { send, requests } = await interceptCasts(game, levelId);
+            await game.calibrate();
+            await page.evaluate(() => { window.echoPings = true; });
+            await page.clock.runFor(120);
+            assert.equal(await needleBand(canvas), "yellow");
+            await page.clock.runFor(1650);
+            assert.equal(await needleBand(canvas), "green");
+
+            await saveLevelCast(game, send, { id: 41, levelId, fish: firstFish });
+            assert.deepEqual(await readSignal(page), waiting);
+            const marks = await movingMarks(canvas);
+            await page.clock.runFor(400);
+            const next = await movingMarks(canvas);
+            for (const key of ["rain", "waves"]) {
+                assert.ok(marks[key].length > 0);
+                assert.equal(next[key] === marks[key], reduced, key + " follows the motion preference");
+            }
+            const shot = phase => captureWeather(canvas, `lane-${lane.id}-${width}-${phase}`);
+            for (const [ms, state] of [[1200, nibble], [900, waiting], [850, nibble], [1700, bite]]) {
+                await page.clock.runFor(ms);
+                assert.deepEqual(await readSignal(page), state);
+                if (state === nibble && ms === 1200) await shot("nibble");
+                if (state === bite) await shot("bite");
+            }
+            await page.evaluate(() => window.feedUsb("HOLD:1\nHOOK\n"));
+            await game.receipt("Fight in progress.");
+            await game.visible("Pull right.");
+            const pull = await readFightSignal(page);
+            assert.ok(pull.right > 0 && pull.right < 160);
+            await page.clock.runFor(12550);
+            await game.visible("Fish about to flee. Get ready to hold still.");
+            const splash = await readFightSignal(page);
+            assert.ok(splash.left < 159 && splash.right > 159);
+            await page.clock.runFor(3000);
+            await game.visible("Yank now!");
+            assert.ok((await readFightSignal(page)).arrowPixels > 30);
+            await shot("yank");
+            assert.equal(requests.length, 1);
         });
     }
 }
@@ -1861,6 +2135,63 @@ async function registerTestPlayer(page, credentials = { userName: "cast" + rando
     return token;
 }
 
+test("the real API saves the wind zone seen before a delayed level throw", { skip: !realDatabase }, async t => {
+    const game = await openGame(t, "?levelId=1", false, {
+        lanes: null, weather: route => route.fulfill({ json: nordborgWind(0.5) }),
+    });
+    const { page } = game;
+    await game.visible("Nordborg · Day");
+    await game.visible("Meter ready.");
+    await game.connectMeter(new Date(Date.UTC(2026, 0, 1) + 15000));
+    const canvas = page.locator("#game-canvas");
+    await game.calibrate(2840); // Near 59% on the return sweep: calm green, strong-wind yellow.
+    assert.equal(await needleBand(canvas), "yellow");
+    assert.equal((await game.leds()).at(-1), "LED:YELLOW");
+    const triggerMs = await page.evaluate(() => performance.timeOrigin + performance.now());
+    await page.clock.runFor(260);
+    assert.equal(await needleBand(canvas), "green");
+    assert.equal((await game.leds()).at(-1), "LED:GREEN");
+    const reply = page.waitForResponse(castUrl);
+    await game.feed(72);
+    await game.receipt("Cast saved.");
+    const response = await reply;
+    const sent = response.request().postDataJSON(), saved = await response.json();
+    assert.equal(response.status(), 201);
+    assert.deepEqual([sent.zone, sent.levelId, sent.strength, Date.parse(sent.castAt)], ["yellow", 1, 0.72, triggerMs]);
+    assert.deepEqual([saved.zone, saved.levelId, saved.strength, Date.parse(saved.castAt)], ["yellow", 1, 0.72, triggerMs]);
+    assert.ok(saved.id > 0);
+    t.diagnostic(`Strong wind cast ${saved.id}, level ${saved.levelId}: trigger LED:YELLOW, arrival LED:GREEN, saved ${saved.zone}.`);
+});
+
+test("the real API weather response agrees with the opened Nordborg level", { skip: !realDatabase }, async t => {
+    const browser = await chromium.launch({ channel: "chrome" });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ ignoreHTTPSErrors: true });
+    await registerTestPlayer(page);
+    await page.goto(new URL("/", gameUrl).href);
+    const responsePromise = page.waitForResponse(new URL("/api/lanes/1/weather", gameUrl).href);
+    await page.getByRole("link", { name: "Nordborg Sø, Play level 1" }).click();
+    const response = await responsePromise;
+    await page.getByText("Meter ready.", { exact: true }).waitFor();
+    const weather = page.getByRole("status", { name: "Weather" });
+    if (response.status() === 503) {
+        await page.getByText("Nordborg · Weather unavailable", { exact: true }).waitFor();
+        await page.getByRole("button", { name: "Retry weather" }).waitFor();
+        assert.deepEqual(await readSceneLayers(page), nordborgMeter);
+        t.diagnostic("Nordborg weather returned HTTP 503; the meter stayed ready.");
+        return;
+    }
+    assert.equal(response.status(), 200);
+    const reading = await response.json();
+    assert.equal(reading.laneId, 1);
+    assert.equal(reading.city, "Nordborg");
+    const label = reading.city + " · " + (reading.isDay ? "Day" : "Night");
+    await weather.getByText(label, { exact: true }).waitFor();
+    await checkSceneWeather(page.locator("#game-canvas"), reading);
+    assert.equal(await weather.getByText(/Last known weather/).count(), reading.stale ? 1 : 0);
+    t.diagnostic(`HTTP 200, ${label}, stale=${reading.stale}, observedAt=${reading.observedAt}`);
+});
+
 test("the API rejects an anonymous cast and the page sends the player to login", {
     skip: !realDatabase,
 }, async t => {
@@ -1934,7 +2265,7 @@ test("the fish from the real level endpoint reaches the fight unchanged", {
     const saved = await response.json();
     assert.equal(saved.levelId, levelId);
     assert.ok(saved.id > 0 && saved.fish?.speciesId > 0);
-    await page.clock.runFor(5050);
+    await advanceToLevelBite(game, saved.weatherEffects);
     await game.hook();
     await game.receipt("Fight in progress.");
     await game.hook();
@@ -2043,7 +2374,7 @@ test("the real API saves all eight levels through the hub across logins for only
     const controlPlayer = await (await other.context().request.get(meUrl)).json();
     assert.notEqual(player.id, controlPlayer.id);
     t.diagnostic(`Progression player ${player.id}; control player ${controlPlayer.id}`);
-    const scenes = [nordborgMeter, silkeborgMeter, ringkobingMeter, vejleMeter];
+    const shorelines = await Promise.all((await other.locator(".spot-card canvas").all()).map(shoreline));
     for (const [i, level] of initial.entries()) {
         const next = initial[i + 1];
         const target = level.requiredFish;
@@ -2051,7 +2382,8 @@ test("the real API saves all eight levels through the hub across logins for only
         await game.visible(`Level progress: 0 / ${target}`);
         await game.visible("Meter ready.");
         assert.equal(page.url(), gameUrl + "?levelId=" + level.id);
-        assert.deepEqual(await readSceneLayers(page), scenes[level.laneNumber - 1]);
+        assert.ok((await readSceneLayers(page)).meter);
+        await checkShoreline(page.locator("#game-canvas"), shorelines[level.laneNumber - 1]);
 
         // Re-enter after API preparation so the game starts the fight one fish short of the target.
         await prepareCaughtFish(api, level, target - 1);
@@ -2074,7 +2406,7 @@ test("the real API saves all eight levels through the hub across logins for only
         game.expectCatch(cast.id, "caught");
         const catchReply = page.waitForResponse(catchUrl);
         const lanesReply = page.waitForResponse(lanesUrl);
-        await finishLevelFight(game, "caught", cast.gear.fightStrength);
+        await finishLevelFight(game, "caught", cast.gear.fightStrength, cast.weatherEffects);
         await game.receipt(next ? `${next.spot} · Level ${next.number} unlocked.` : "All fishing spots completed.");
         const response = await catchReply;
         assert.equal(response.status(), 201);
@@ -2164,7 +2496,7 @@ async function playAndCheckRealResults(t, game, levelId) {
         castIds.push(cast.id);
         game.expectCatch(cast.id, result);
         const fightStrength = cast.gear?.fightStrength;
-        const pulls = await finishLevelFight(game, result, fightStrength);
+        const pulls = await finishLevelFight(game, result, fightStrength, cast.weatherEffects);
         // Advance the paused browser clock through the token fetch, POST and Blazor render.
         await game.receipt("Catch result saved.");
         assert.equal(catchResponses.length, castIds.length);

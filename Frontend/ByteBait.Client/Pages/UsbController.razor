@@ -228,6 +228,7 @@
         bool startFloat = false;
         bool levelLocked = false;
         HookedCast? cast = null;
+        CastWeatherEffects? weather = null;
         string message;
         try
         {
@@ -248,7 +249,11 @@
                 {
                     using var body = await response.Content.ReadAsStreamAsync(timeout.Token);
                     var receipt = await JsonSerializer.DeserializeAsync(body, CastJsonContext.Default.CastReceipt, timeout.Token);
-                    cast = receipt?.ForLevel(levelId);
+                    if (receipt?.ForLevel(levelId) is { } levelCast)
+                    {
+                        cast = levelCast;
+                        weather = receipt.WeatherEffects;
+                    }
                 }
                 startFloat = request.LevelId is null || cast is not null;
                 if (!startFloat) message = noFish;
@@ -283,7 +288,10 @@
 
         if (!IsCurrentThrow(source)) return;
         // The serial reader may have already closed this attempt while .NET awaited the response.
-        if (!await GameController.InvokeAsync<bool>("finishSave", source.AttemptId, startFloat, cast)) return;
+        // Each optional factor has its own neutral default for older receipts or unknown values.
+        double waitScale = weather?.BiteWaitScale == 0.5 ? 0.5 : 1;
+        double windowScale = weather?.BiteWindowScale == 1.25 ? 1.25 : 1;
+        if (!await GameController.InvokeAsync<bool>("finishSave", source.AttemptId, startFloat, cast, waitScale, windowScale)) return;
         if (!IsCurrentThrow(source)) return;
         if (levelLocked)
         {

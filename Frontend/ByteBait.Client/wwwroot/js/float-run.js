@@ -2,7 +2,7 @@
  * Owns one float on the canvas. Rendering and USB pulls count only visible
  * time after the cast is confirmed, using the browser's monotonic clock.
  */
-import { createHookAttempt, hookDurationMs } from "./hook-attempt.js";
+import { createHookAttempt } from "./hook-attempt.js";
 import { drawFloatScene } from "./float-scene.js";
 
 const descriptions = {
@@ -12,9 +12,8 @@ const descriptions = {
 };
 
 /** Draw immediately on the chosen background. start() begins the cadence after confirmation. */
-export function createFloatRun(canvas, onOutcome, deadlineMs = Infinity, drawBackground) {
-    const attempt = createHookAttempt();
-    let started = false;
+export function createFloatRun(canvas, onOutcome, deadlineMs = Infinity, drawBackground, backgroundChanged) {
+    let attempt = null;
     let disposed = false;
     let frameId = null;
     let segmentStart = null;
@@ -22,9 +21,9 @@ export function createFloatRun(canvas, onOutcome, deadlineMs = Infinity, drawBac
     let drawn;
 
     function paint(state) {
-        if (drawn === state) return;
+        if (drawn === state && !backgroundChanged?.()) return;
         drawFloatScene(canvas, state, drawBackground);
-        canvas.setAttribute("aria-label", descriptions[state] ?? "Open water");
+        if (state !== drawn) canvas.setAttribute("aria-label", descriptions[state] ?? "Open water");
         drawn = state;
     }
 
@@ -54,7 +53,7 @@ export function createFloatRun(canvas, onOutcome, deadlineMs = Infinity, drawBac
     }
 
     function syncVisibility() {
-        if (!started || disposed) return;
+        if (!attempt || disposed) return;
         const now = performance.now();
         if (document.hidden) {
             if (segmentStart !== null) visibleMs += now - segmentStart;
@@ -63,7 +62,7 @@ export function createFloatRun(canvas, onOutcome, deadlineMs = Infinity, drawBac
             frameId = null;
         } else if (segmentStart === null) {
             // USB heartbeats do not extend the board's motion window after a THROW.
-            if (now + Math.max(0, hookDurationMs - visibleMs) > deadlineMs) return display("expired");
+            if (now + Math.max(0, attempt.durationMs - visibleMs) > deadlineMs) return display("expired");
             segmentStart = now;
             frame();
         }
@@ -72,8 +71,10 @@ export function createFloatRun(canvas, onOutcome, deadlineMs = Infinity, drawBac
     paint("waiting");
     document.addEventListener("visibilitychange", syncVisibility);
     return {
-        start() {
-            started = true;
+        redraw: () => paint(drawn),
+        start(biteWaitScale, biteWindowScale) {
+            if (disposed || attempt) return;
+            attempt = createHookAttempt(biteWaitScale, biteWindowScale);
             syncVisibility();
         },
         hook(receivedAtMs) {

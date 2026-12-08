@@ -140,7 +140,7 @@ erDiagram
 
 | Tabel | Indhold |
 |-------|---------|
-| `lanes` | De fire baner. Koordinaterne bruges til vejret fra Open-Meteo |
+| `lanes` | De fire baner med by og koordinater. Ved vejropslag bruger API’et banens ID til at finde koordinaterne i [WeatherLanes](../Backend/ByteBait.Api/Weather/WeatherLanes.cs). |
 | `levels` | To niveauer pr. bane med antal fisk, der skal fanges |
 | `fish_species` | Fiskearter pr. bane med sjældenhed, dybde, størrelse og pris. Samme art kan findes på flere baner. PostgreSQL's systemkolonne `xmin` bruges som version (`FishSpecies.Version`), så admin-panelet ikke overskriver en andens ændring. Den er ikke en kolonne i tabellen |
 | `rarity_chances` | Basischancen for sjældne og legendariske fisk |

@@ -25,6 +25,7 @@ internal sealed record AntiforgeryTokenResponse(string Token);
 [JsonSerializable(typeof(Species))]
 [JsonSerializable(typeof(List<AdminLane>))]
 [JsonSerializable(typeof(List<PlayerLane>))]
+[JsonSerializable(typeof(LaneWeather))]
 [JsonSerializable(typeof(SpeciesForm))]
 [JsonSerializable(typeof(HubState))]
 [JsonSerializable(typeof(SellRequest))]
