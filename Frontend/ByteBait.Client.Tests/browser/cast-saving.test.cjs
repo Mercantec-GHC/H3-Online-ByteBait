@@ -19,9 +19,10 @@ const lanesUrl = new URL("/api/lanes", gameUrl).href;
 // An already progressed player can reach each scene. The real API tests use the player's actual unlocks.
 function playableLanes({ riverLevel = 3, harbourLevel = 5, seaLevel = 7 } = {}) {
     const names = ["Nordborg Sø", "Gudenåen", "Ringkøbing Havn", "Open sea off Vejle"];
+    const cities = ["Nordborg", "Silkeborg", "Ringkøbing", "Vejle"];
     const targets = [[5, 5], [7, 8], [10, 10], [12, 13]];
     return [[1, 2], [riverLevel, 4], [harbourLevel, 6], [seaLevel, 8]].map((ids, i) => ({
-        id: i + 1, number: i + 1, name: names[i], unlocked: true,
+        id: i + 1, number: i + 1, name: names[i], city: cities[i], unlocked: true,
         levels: ids.map((id, j) => ({
             id, number: j + 1, completed: true, unlocked: true,
             requiredFish: targets[i][j], caughtFish: targets[i][j],
@@ -30,7 +31,8 @@ function playableLanes({ riverLevel = 3, harbourLevel = 5, seaLevel = 7 } = {}) 
 }
 
 async function openGame(t, query = "", connect = true, {
-    failedMeChecks = 0, lanes = route => route.fulfill({ json: playableLanes() }), spotLink, preparePlayer, credentials,
+    failedMeChecks = 0, lanes = route => route.fulfill({ json: playableLanes() }),
+    weather = realDatabase ? null : route => route.fulfill({ status: 503 }), spotLink, preparePlayer, credentials,
 } = {}) {
     const browser = await chromium.launch({ channel: "chrome" });
     t.after(() => browser.close());
@@ -101,6 +103,7 @@ async function openGame(t, query = "", connect = true, {
         await page.route("**/api/account/opla-token", route => route.fulfill({ json: { hasToken: false, connected: false } }));
         await page.route("**/api/account/calibration", route => route.fulfill({ status: 404 }));
     }
+    if (weather) await page.route("**/api/lanes/*/weather", weather);
     if (lanes) await page.route(lanesUrl, lanes);
     if (spotLink) {
         await page.goto(new URL("/", gameUrl).href);
@@ -476,10 +479,15 @@ test("the final catch cannot announce all spots when an earlier level is incompl
     await game.visible("Level progress: 13 / 13");
 });
 
-test("a cast rejected because the level is locked returns to the updated spot picker", async t => {
+test("a cast rejected because the level is locked returns to the updated spot picker", { timeout: 20000 }, async t => {
     const lanes = lanesAtLevel(2, 0);
-    const game = await openGame(t, "?levelId=2", true, { lanes: route => route.fulfill({ json: lanes }) });
+    const pending = Promise.withResolvers();
+    const game = await openGame(t, "?levelId=2", true, {
+        lanes: route => route.fulfill({ json: lanes }), weather: route => pending.resolve(route),
+    });
     const { page } = game;
+    const weather = await pending.promise;
+    const cancelled = page.waitForEvent("requestfailed", r => r === weather.request());
     const { send, requests } = await interceptCasts(game, 2);
     await game.calibrate();
     const cast = await send(74);
@@ -487,6 +495,9 @@ test("a cast rejected because the level is locked returns to the updated spot pi
     lanes[0].levels[1].unlocked = false;
     await cast.fulfill({ status: 409, json: { title: "Level is locked", status: 409 } });
     await game.receipt("This level is locked.");
+    await weather.fulfill({ status: 503 });
+    await cancelled;
+    assert.equal(await page.getByRole("status", { name: "Weather" }).count(), 0);
     assert.equal(await page.locator("#game-canvas").count(), 0);
     await page.getByRole("link", { name: "Choose a fishing spot" }).press("Enter");
     await game.receipt("Nordborg Sø");
@@ -1860,6 +1871,33 @@ async function registerTestPlayer(page, credentials = { userName: "cast" + rando
     assert.equal(response.status(), 201);
     return token;
 }
+
+test("the real API weather response agrees with the opened Nordborg level", { skip: !realDatabase }, async t => {
+    const browser = await chromium.launch({ channel: "chrome" });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ ignoreHTTPSErrors: true });
+    await registerTestPlayer(page);
+    await page.goto(new URL("/", gameUrl).href);
+    const responsePromise = page.waitForResponse(new URL("/api/lanes/1/weather", gameUrl).href);
+    await page.getByRole("link", { name: "Nordborg Sø, Play level 1" }).click();
+    const response = await responsePromise;
+    await page.getByText("Meter ready.", { exact: true }).waitFor();
+    const weather = page.getByRole("status", { name: "Weather" });
+    if (response.status() === 503) {
+        await page.getByText("Nordborg · Weather unavailable", { exact: true }).waitFor();
+        await page.getByRole("button", { name: "Retry weather" }).waitFor();
+        t.diagnostic("Nordborg weather returned HTTP 503; the meter stayed ready.");
+        return;
+    }
+    assert.equal(response.status(), 200);
+    const reading = await response.json();
+    assert.equal(reading.laneId, 1);
+    assert.equal(reading.city, "Nordborg");
+    const label = reading.city + " · " + (reading.isDay ? "Day" : "Night");
+    await weather.getByText(label, { exact: true }).waitFor();
+    assert.equal(await weather.getByText(/Last known weather/).count(), reading.stale ? 1 : 0);
+    t.diagnostic(`HTTP 200, ${label}, stale=${reading.stale}, observedAt=${reading.observedAt}`);
+});
 
 test("the API rejects an anonymous cast and the page sends the player to login", {
     skip: !realDatabase,

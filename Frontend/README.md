@@ -50,6 +50,11 @@ level if it has opened. Choose **Continue to hub**, then **Back to the start pag
 and select the new level on its card. When all eight levels are complete, the
 last catch at Vejle also offers **Choose a fishing spot** for a replay.
 
+The weather line below **Level progress** shows the spot’s city and **Day** or **Night**.
+You can start the meter while the game fetches the weather. **Last known weather**
+shows the time of the last available observation in UTC. If the weather is unavailable,
+keep fishing or choose **Retry weather** to update the reading during play.
+
 After a hook or fight, **Cast again** starts the meter on the same level. To change
 spots, choose **Back to home** next to **Casting meter**. The cards reload your
 current progress. Pick an unlocked level, then start the meter and choose **Connect USB**
@@ -589,6 +594,8 @@ The home page tests use controlled progress for a new and an experienced player.
 They open both levels on all four cards with a mouse and keyboard, compare the
 thumbnails to the game scenes and check the counts after a target change and reload.
 They also cover locked links, retry, sign-in, sign-out and late responses during navigation.
+Controlled weather responses cover day, night, an older observation and an outage.
+The tests keep the meter running through a weather retry and switch spots during a pending lookup.
 One cast test follows the visible links from home to Ringkøbing Havn, through both
 nibbles, the bite and **Cast again**, then back home to Gudenåen. It checks that the
 new USB session starts at zero throws and that each throw posts its own level ID once.
@@ -631,7 +638,9 @@ node --test --test-name-pattern "the API rejects|real API|real level endpoint" F
 Chrome opens the API-hosted game at `https://localhost:7172`
 (override the port with `BYTEBAIT_TEST_PORT`). The tests create temporary players via
 `/api/account/register`. Registration signs the player in using the same cookie jar as
-the game. Chrome checks anonymous and stale-token rejections, one POST per scored
+the game. The Nordborg weather test compares the displayed day or night with the
+response received by Chrome and checks that the meter stays ready if the API returns 503.
+Chrome checks anonymous and stale-token rejections, one POST per scored
 throw, and the cast ID and fish that reach Blazor after a real 201. The tests print
 the cast IDs for comparison with PostgreSQL. The catch tests play a win and a loss
 on each Nordborg level with a fresh player for each test. The level-two test first

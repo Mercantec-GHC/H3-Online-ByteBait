@@ -1,6 +1,7 @@
 @* Game keys this component by level ID. Each visit owns its lane request and
    only mounts the canvas and USB receiver after both unlock checks pass. *@
 @implements IDisposable
+@using System.Globalization
 @using ByteBait.Client.Casts
 @using ByteBait.Client.Lanes
 @inject LaneClient LaneApi
@@ -9,6 +10,30 @@
 {
     <h2>@selectedLane.Name · Level @selectedLevel.Number</h2>
     <p role="status">Level progress: @(confirmed?.CaughtFish ?? selectedLevel.CaughtFish) / @(confirmed?.RequiredFish ?? selectedLevel.RequiredFish)</p>
+    <p role="status" aria-label="Weather">
+        @if (loadingWeather)
+        {
+            <text>Loading weather…</text>
+        }
+        else if (weather is not null)
+        {
+            <span>@weather.City · @(weather.IsDay ? "Day" : "Night")</span>
+            @if (weather.Stale)
+            {
+                <span> · Last known weather (@weather.ObservedAt.UtcDateTime.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture))</span>
+            }
+        }
+        else
+        {
+            <text>@selectedLane.City · Weather unavailable</text>
+        }
+    </p>
+    @if (!loadingWeather && weather is null)
+    {
+        <div class="meter-controls">
+            <button type="button" @onclick="LoadWeatherAsync">Retry weather</button>
+        </div>
+    }
     @if (showCompletion)
     {
         <LevelCompletion LevelId="LevelId" PreviouslyOpen="previouslyOpen" />
@@ -41,6 +66,8 @@ else
     private const string LockedMessage = "This level is locked.";
     private PlayerLane? selectedLane;
     private PlayerLaneLevel? selectedLevel;
+    private LaneWeather? weather;
+    private bool loadingWeather;
     private CatchProgress? confirmed;
     private HashSet<int> previouslyOpen = [];
     private bool showCompletion;
@@ -53,6 +80,7 @@ else
     private void OnLevelLocked()
     {
         selectedLevel = null;
+        lifetime.Cancel();
         message = LockedMessage;
     }
 
@@ -83,6 +111,7 @@ else
                     selectedLevel = level;
                     previouslyOpen = lanes.Where(l => l.Unlocked).SelectMany(l => l.Levels)
                         .Where(l => l.Unlocked).Select(l => l.Id).ToHashSet();
+                    await LoadWeatherAsync();
                 }
                 else
                 {
@@ -97,6 +126,27 @@ else
             if (lifetime.IsCancellationRequested) return;
             message = "Unable to load the level.";
             canRetry = true;
+        }
+    }
+
+    private async Task LoadWeatherAsync()
+    {
+        if (loadingWeather || selectedLane is null || lifetime.IsCancellationRequested) return;
+        loadingWeather = true;
+        // Mount the unlocked game immediately, even when the first observation takes several seconds.
+        StateHasChanged();
+        try
+        {
+            var observation = await LaneApi.GetWeatherAsync(selectedLane, lifetime.Token);
+            if (!lifetime.IsCancellationRequested) weather = observation;
+        }
+        catch (Exception ex) when (ApiError.IsConnectionError(ex))
+        {
+            weather = null;
+        }
+        finally
+        {
+            loadingWeather = false;
         }
     }
 
