@@ -313,18 +313,21 @@ USB latency probes continue during the requests.
 In practice mode a 201 starts the fishing clock when the page is visible. For a level cast,
 the receipt must also contain the fish for that level. Only one cast owns the canvas.
 During each 800 ms nibble only the red tip is visible. A pull then shows **Fish scared away**.
-When the tip disappears and two rings appear, a pull hooks the fish. Below are the
-times on the visible fishing clock. Each new phase starts at its listed time.
+When the tip disappears and two rings appear, a pull hooks the fish. Each level cast gets
+its timing from the `weatherEffects` in its own receipt. In rain, `biteWaitScale` of 0.5
+halves the first wait and both pauses. A `biteWindowScale` of 1.25 extends the bite
+from 1,500 to 1,875 ms. Each missing or unknown numeric factor defaults to 1.
+Practice uses normal timing. Each phase begins at the listed time on the visible fishing clock.
 
-| Time from start | Float | Result of a USB pull |
-| --- | --- | --- |
-| 0 ms | Resting on the surface | Keep waiting |
-| 1,500 ms | First nibble | Fish scared away |
-| 2,300 ms | Resting on the surface | Keep waiting |
-| 3,200 ms | Second nibble | Fish scared away |
-| 4,000 ms | Resting on the surface | Keep waiting |
-| 4,900 ms | Underwater, two rings visible | Start the fight on the selected level. In Practice, show **Fish hooked**. |
-| 6,400 ms | Bite ends | Fish escaped if still unresolved |
+| Normal | Rain | Float | Result of a USB pull |
+| --- | --- | --- | --- |
+| 0 ms | 0 ms | Resting on the surface | Keep waiting |
+| 1,500 ms | 750 ms | First nibble | Fish scared away |
+| 2,300 ms | 1,550 ms | Resting on the surface | Keep waiting |
+| 3,200 ms | 2,000 ms | Second nibble | Fish scared away |
+| 4,000 ms | 2,800 ms | Resting on the surface | Keep waiting |
+| 4,900 ms | 3,250 ms | Underwater, two rings visible | Start the fight on the selected level. In Practice, show **Fish hooked**. |
+| 6,400 ms | 5,125 ms | Bite ends | Fish escaped if still unresolved |
 
 Open `/game` for **Practice mode**. It omits `levelId` from the POST and allows the full
 hook sequence for a signed-in player. Open `/game?levelId=<id>` with the ID of an
@@ -351,9 +354,10 @@ result stays visible until the next scored cast. In Practice, a successful hook 
 **Fish hooked** until **Cast again**. The LEDs stay off throughout
 saving, nibbles and the bite.
 
-Switching tabs pauses the float. On return, the remaining cadence must fit within the
-firmware's 60-second motion window, measured from receipt of the original
-throw. Otherwise the game shows **Controller motion window expired. Cast again.**
+Switching tabs pauses the float. When the confirmed cast starts or resumes in a visible
+tab, its remaining phases must fit within the firmware's 60-second motion window,
+measured from receipt of the original throw. An exact fit allows play to continue.
+If time is short the game shows **Controller motion window expired. Cast again.**
 and restarts the meter. If the port disconnects or its 15-second heartbeat expires,
 the game discards the active cast. Choose **Connect USB** to reconnect.
 
@@ -613,6 +617,9 @@ thumbnails to the game scenes and check the counts after a target change and rel
 They also cover locked links, retry, sign-in, sign-out and late responses during navigation.
 Controlled weather responses cover day, night, an older observation and an outage.
 The tests keep the meter running through a weather retry and switch spots during a pending lookup.
+A dry lane with a delayed rain receipt shows two rings at 3,500 ms. A simulated USB
+pull hooks that cast's fish. At the same time on a new cast with a legacy receipt,
+only the red tip is showing and a pull scares the fish away.
 At each wind factor, Chrome samples the painted arc and checks the simulated LED color at
 the trigger. It delivers the throw 260 ms later, after the needle crosses a green boundary,
 and compares the posted zone and timestamp with the trigger. A late observation is also

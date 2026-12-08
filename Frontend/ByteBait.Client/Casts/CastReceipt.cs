@@ -1,4 +1,4 @@
-// Keep the level, fish and server-calculated pull strength together from the cast receipt through the fight.
+// The receipt supplies the float timing for this cast and the fish and pull strength for its fight.
 namespace ByteBait.Client.Casts;
 
 public sealed record ServerFish(int SpeciesId, string Name, string Rarity, double WeightKg, double LengthCm);
@@ -7,7 +7,9 @@ public sealed record HookedCast(int CastId, int LevelId, ServerFish Fish, double
 
 internal sealed record CastGear(double FightStrength);
 
-internal sealed record CastReceipt(int Id, int? LevelId, ServerFish? Fish, CastGear? Gear)
+internal sealed record CastWeatherEffects(double? BiteWaitScale, double? BiteWindowScale);
+
+internal sealed record CastReceipt(int Id, int? LevelId, ServerFish? Fish, CastGear? Gear, CastWeatherEffects? WeatherEffects)
 {
     // A 201 also covers legacy casts and levels with no species. Only a complete fish can enter the fight.
     public HookedCast? ForLevel(int expectedLevelId)

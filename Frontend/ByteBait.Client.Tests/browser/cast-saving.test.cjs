@@ -247,14 +247,20 @@ async function saveLevelCast(game, send, receipt) {
     await game.receipt("Cast saved.");
 }
 
+// Sample the bite at a time that distinguishes the rain and calm timelines.
+async function advanceToLevelBite(game, weatherEffects) {
+    await game.page.clock.runFor(weatherEffects?.biteWaitScale === 0.5 ? 3500 : 5400);
+    assert.deepEqual(await readSignal(game.page), bite);
+}
+
 // During the first swim, right pulls reel in 10 and left pulls let the fish gain its scaled step.
-async function finishLevelFight(game, result, fightStrength) {
+async function finishLevelFight(game, result, fightStrength, weatherEffects) {
     assert.ok(Number.isFinite(fightStrength) && fightStrength > 0, "A level cast must supply a finite positive fight strength.");
     const step = result === "caught" ? -10 : 10 * fightStrength;
     const pulls = Math.ceil(50 / Math.abs(step));
     const tilt = result === "caught" ? "TILT:R\n" : "TILT:L\n";
 
-    await game.page.clock.runFor(5050);
+    await advanceToLevelBite(game, weatherEffects);
     await game.page.evaluate(lines => window.feedUsb(lines), "HOOK\n" + tilt.repeat(pulls - 1));
     await game.receipt(`Distance: ${50 + (pulls - 1) * step}`);
     await game.visible("Fight in progress.");
@@ -720,6 +726,72 @@ for (const levelId of [1, 4]) {
         }), "Distance: 58");
     });
 }
+
+test("a rain receipt on a dry lane gives rings and a hooked fish at 3500 ms", async t => {
+    const game = await openGame(t, "?levelId=1", true, { weather: route => route.fulfill({ json: nordborgWind(1) }) });
+    const { page } = game;
+    const outcomes = await watchFishingOutcomes(page);
+    const { send } = await interceptCasts(game);
+    await game.calibrate();
+    await page.evaluate(() => { window.echoPings = true; });
+    await game.visible("Nordborg · Day");
+    const route = await send(74);
+    await page.clock.runFor(2000);
+    assert.deepEqual(await readSignal(page), waiting);
+    await game.hook();
+    await game.setHidden(true);
+    await route.fulfill({ status: 201, json: { id: 325, levelId: 1, fish: firstFish,
+        weatherEffects: { rain: true, biteWaitScale: 0.5, biteWindowScale: 1.25, fightStrength: 1.5 },
+        gear: { fightStrength: 1.2 } } });
+    await game.receipt("Cast saved.");
+    await page.clock.runFor(1000);
+    await game.setHidden(false); // The confirmed cast starts its visible clock here.
+    const signals = [];
+    for (const ms of [800, 800, 500, 800, 600]) {
+        await page.clock.runFor(ms);
+        signals.push(await readSignal(page));
+    }
+    await game.hook();
+    await page.clock.runFor(32);
+    assert.deepEqual(await outcomes(), [{ outcome: "hooked",
+        cast: { castId: 325, levelId: 1, fish: firstFish, fightStrength: 1.2 } }]);
+    assert.deepEqual(signals, [nibble, waiting, nibble, waiting, bite]);
+    await game.visible("Fight in progress.");
+    await page.evaluate(() => window.feedUsb("TILT:L\n"));
+    await game.receipt("Distance: 62");
+    game.expectCatch(325, "caught");
+    await page.evaluate(() => window.feedUsb("TILT:R\n".repeat(7)));
+    await game.receipt("Catch result saved.");
+    await game.click("Cast again");
+    await page.clock.runFor(320);
+    await saveLevelCast(game, send, { id: 326, levelId: 1, fish: secondFish });
+    await page.clock.runFor(3500);
+    assert.deepEqual(await readSignal(page), nibble);
+    await game.hook();
+    await game.receipt("Fish scared away");
+});
+
+test("each optional bite factor falls back independently across receipts", async t => {
+    const game = await openGame(t, "?levelId=1");
+    const { send } = await interceptCasts(game);
+    await game.calibrate();
+    await game.page.evaluate(() => { window.echoPings = true; });
+    await saveLevelCast(game, send, { id: 327, levelId: 1, fish: firstFish,
+        weatherEffects: { biteWaitScale: 0.5 } });
+    await game.page.clock.runFor(3500);
+    assert.deepEqual(await readSignal(game.page), bite);
+    await game.page.clock.runFor(1400); // Default bite length ends this cast at 4750 ms.
+    await game.visible("Fish escaped");
+    await game.page.clock.runFor(320);
+    await saveLevelCast(game, send, { id: 328, levelId: 1, fish: secondFish,
+        weatherEffects: { biteWaitScale: 0.75, biteWindowScale: 1.25 } });
+    await game.page.clock.runFor(3500);
+    assert.deepEqual(await readSignal(game.page), nibble);
+    await game.page.clock.runFor(3100); // Default waits and the longer bite leave both rings at 6600 ms.
+    assert.deepEqual(await readSignal(game.page), bite);
+    await game.hook();
+    await game.receipt("Fight in progress.");
+});
 
 test("a fish with strength 0.8 is still fighting at 98 after six wrong pulls and is lost on the seventh", async t => {
     const game = await openGame(t, "?levelId=1");
@@ -2193,7 +2265,7 @@ test("the fish from the real level endpoint reaches the fight unchanged", {
     const saved = await response.json();
     assert.equal(saved.levelId, levelId);
     assert.ok(saved.id > 0 && saved.fish?.speciesId > 0);
-    await page.clock.runFor(5050);
+    await advanceToLevelBite(game, saved.weatherEffects);
     await game.hook();
     await game.receipt("Fight in progress.");
     await game.hook();
@@ -2334,7 +2406,7 @@ test("the real API saves all eight levels through the hub across logins for only
         game.expectCatch(cast.id, "caught");
         const catchReply = page.waitForResponse(catchUrl);
         const lanesReply = page.waitForResponse(lanesUrl);
-        await finishLevelFight(game, "caught", cast.gear.fightStrength);
+        await finishLevelFight(game, "caught", cast.gear.fightStrength, cast.weatherEffects);
         await game.receipt(next ? `${next.spot} · Level ${next.number} unlocked.` : "All fishing spots completed.");
         const response = await catchReply;
         assert.equal(response.status(), 201);
@@ -2424,7 +2496,7 @@ async function playAndCheckRealResults(t, game, levelId) {
         castIds.push(cast.id);
         game.expectCatch(cast.id, result);
         const fightStrength = cast.gear?.fightStrength;
-        const pulls = await finishLevelFight(game, result, fightStrength);
+        const pulls = await finishLevelFight(game, result, fightStrength, cast.weatherEffects);
         // Advance the paused browser clock through the token fetch, POST and Blazor render.
         await game.receipt("Catch result saved.");
         assert.equal(catchResponses.length, castIds.length);

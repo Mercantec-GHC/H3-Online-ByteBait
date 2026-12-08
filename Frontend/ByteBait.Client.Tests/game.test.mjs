@@ -429,6 +429,35 @@ test("a new throw drops red and yellow still waiting after a catch, but keeps th
     assert.deepEqual(ledLines(usb), ["LED:RED\n", "LED:OFF\n", "LED:GREEN\n", "LED:OFF\n"]);
 });
 
+for (const lateMs of [0, 1]) {
+    test(`a paused rain cast resumes with its remaining time minus ${lateMs} ms available`, t => {
+        const browser = createBrowser(t);
+        const states = [];
+        const game = createFishingGame(browser.canvas, { async invokeMethodAsync(method, phase, outcome) {
+            states.push([phase, outcome]);
+        } });
+        const id = game.beginCast(0);
+        browser.setTime(2500); // Server time consumes the rod window but none of the float's cadence.
+        game.finishSave(id, true, { castId: 325, fightStrength: 1 }, 0.5, 1.25);
+        browser.runFrame(3250);
+        assert.match(browser.canvas.label, /Only the red tip/);
+        browser.setHidden(true);
+        browser.setTime(55625 + lateMs); // 750 ms visible, 4375 ms still needed.
+        browser.setHidden(false);
+        if (lateMs) {
+            assert.deepEqual(states.at(-1), ["running", "expired"]);
+            assert.equal(browser.canvas.label, "Casting meter");
+        } else {
+            assert.match(browser.canvas.label, /Only the red tip/);
+            browser.runFrame(59999);
+            assert.match(browser.canvas.label, /Two rings/);
+            game.hook(59999);
+            assert.equal(states.at(-1)[0], "fighting");
+        }
+        game.dispose();
+    });
+}
+
 test("resuming at the rod deadline ends the fight as lost once, without a second blue", t => {
     // This checks the game deadline independently of the port's 15-second heartbeat.
     const browser = createBrowser(t);

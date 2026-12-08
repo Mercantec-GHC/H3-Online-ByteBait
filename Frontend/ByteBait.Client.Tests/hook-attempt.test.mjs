@@ -5,6 +5,7 @@ import { createHookAttempt } from "../ByteBait.Client/wwwroot/js/hook-attempt.js
 
 test("two nibbles precede the bite, with each phase starting exactly at its boundary", () => {
     const attempt = createHookAttempt();
+    assert.equal(attempt.durationMs, 6400);
     for (const [elapsedMs, expected] of [
         [0, "waiting"],
         [1499, "waiting"], [1500, "nibble"],
@@ -15,6 +16,22 @@ test("two nibbles precede the bite, with each phase starting exactly at its boun
         [6399, "bite"], [6400, "escaped"],
     ]) {
         assert.equal(attempt.update(elapsedMs), expected, `phase at ${elapsedMs} ms`);
+    }
+});
+
+test("rain shortens only the waits and extends the bite, with the same boundaries for a USB pull", () => {
+    const attempt = createHookAttempt(0.5, 1.25);
+    assert.equal(attempt.durationMs, 5125);
+    for (const [ms, state, pull] of [
+        [0, "waiting", "waiting"], [749, "waiting", "waiting"],
+        [750, "nibble", "scared"], [1549, "nibble", "scared"],
+        [1550, "waiting", "waiting"], [1999, "waiting", "waiting"],
+        [2000, "nibble", "scared"], [2799, "nibble", "scared"],
+        [2800, "waiting", "waiting"], [3249, "waiting", "waiting"],
+        [3250, "bite", "hooked"], [5124, "bite", "hooked"], [5125, "escaped", "escaped"],
+    ]) {
+        assert.equal(attempt.update(ms), state, `float at ${ms} ms`);
+        assert.equal(createHookAttempt(0.5, 1.25).hook(ms), pull, `pull at ${ms} ms`);
     }
 });
 

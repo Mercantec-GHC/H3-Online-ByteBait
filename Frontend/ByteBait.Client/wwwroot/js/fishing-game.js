@@ -99,12 +99,12 @@ export function createFishingGame(canvas, receiver, scene = "plain") {
             report("saving", null);
             return id;
         },
-        finishSave(id, startFloat, cast = null) {
+        finishSave(id, startFloat, cast = null, biteWaitScale = 1, biteWindowScale = 1) {
             if (disposed || !canvas.isConnected || phase !== "saving" || attempt?.id !== id) return false;
             if (startFloat) {
                 attempt.cast = cast;
                 report("fishing");
-                attempt.run.start();
+                attempt.run.start(biteWaitScale, biteWindowScale);
             } else {
                 rearm(null);
             }
