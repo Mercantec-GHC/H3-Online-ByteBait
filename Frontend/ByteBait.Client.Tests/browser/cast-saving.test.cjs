@@ -133,11 +133,11 @@ async function openGame(t, query = "", connect = true, {
         await visible("USB connected.");
     };
     if (connect) await connectMeter(new Date(epoch + 15000));
-    const calibrate = async () => {
+    const calibrate = async (elapsedMs = 1260) => {
         await page.clock.runFor(20);
         await page.evaluate(() => window.feedUsb(window.lastPing.replace("PING:", "PONG:")));
         await visible("Estimated one-way time: 10.0 ms");
-        await page.clock.runFor(1240);
+        await page.clock.runFor(elapsedMs - 20);
     };
     const hook = () => page.evaluate(() => window.feedUsb("HOOK\n"));
     const leds = () => page.evaluate(() => window.usbWrites.filter(line => line.startsWith("LED:")));
@@ -1041,6 +1041,101 @@ for (const [width, height] of [[1280, 720], [390, 844]]) {
             assert.deepEqual(await readSceneLayers(page), nordborgMeter);
         });
     }
+}
+
+function nordborgWind(greenZoneScale, stale = false) {
+    return { laneId: 1, city: "Nordborg", isDay: true, observedAt: "2026-12-08T10:00:00Z",
+        stale, effects: { windy: greenZoneScale < 1, rain: false, storm: false, greenZoneScale } };
+}
+
+// Sample the middle of the painted band at a known fraction of the semicircle.
+function arcColor(canvas, position) {
+    return canvas.evaluate((el, p) => {
+        const angle = Math.PI * (1 + p);
+        const x = Math.round(160 + 96 * Math.cos(angle)), y = Math.round(138 + 96 * Math.sin(angle));
+        const [r, g, b] = el.getContext("2d").getImageData(x, y, 1, 1).data;
+        return ({ 0x000000: "needle", 0xed625d: "red", 0xf1c553: "yellow", 0x60bd82: "green" })[r * 65536 + g * 256 + b];
+    }, position);
+}
+
+test("strong wind paints 43 percent yellow before the first cast", async t => {
+    const game = await openGame(t, "?levelId=1", false, { weather: route => route.fulfill({ json: nordborgWind(0.5) }) });
+    await game.visible("Nordborg · Day");
+    await game.visible("Meter ready.");
+    const canvas = game.page.locator("#game-canvas");
+    assert.equal(await arcColor(canvas, 0.43), "yellow");
+    await game.connectMeter(new Date(Date.UTC(2026, 0, 1) + 15000));
+    await game.calibrate(880);
+    assert.equal(await arcColor(canvas, 0.43), "needle");
+    assert.equal((await game.leds()).at(-1), "LED:YELLOW");
+});
+
+// On each attempt the simulated rod waits 250 ms to measure strength and another 10 ms in transit.
+for (const [scale, leftMs, rightMs] of [[1, 800, 1200], [0.75, 850, 1150], [0.5, 900, 1100]]) {
+    for (const [edge, time, trigger, arrival] of [
+        ["left", leftMs - 140, "yellow", "green"], ["right", rightMs - 100, "green", "yellow"],
+    ]) {
+        test(`wind scale ${scale} scores the visible ${edge} edge before a delayed USB throw`, async t => {
+            const game = await openGame(t, "?levelId=1", false, {
+                weather: route => route.fulfill({ json: nordborgWind(scale, true) }),
+            });
+            const { page } = game;
+            const canvas = page.locator("#game-canvas");
+            await game.visible("Nordborg · Day");
+            await game.visible("Meter ready.");
+            // Read the ready arc just inside and outside each intended boundary, clear of antialiasing.
+            for (const [ms, color] of [[leftMs - 16, "yellow"], [leftMs + 16, "green"],
+                [rightMs - 16, "green"], [rightMs + 16, "yellow"]]) {
+                assert.equal(await arcColor(canvas, ms / 2000), color);
+            }
+            const { send } = await interceptCasts(game);
+            await game.connectMeter(new Date(Date.UTC(2026, 0, 1) + 15000));
+            await game.calibrate(time + 16); // First animation frame starts the sweep.
+            assert.equal(await needleBand(canvas), trigger);
+            assert.equal((await game.leds()).at(-1), "LED:" + trigger.toUpperCase());
+            const castAt = await page.evaluate(() => new Date(performance.timeOrigin + performance.now()).toISOString());
+            await page.clock.runFor(260);
+            assert.equal(await needleBand(canvas), arrival);
+            assert.equal((await game.leds()).at(-1), "LED:" + arrival.toUpperCase());
+            const route = await send(72);
+            assert.deepEqual(route.request().postDataJSON(), { levelId: 1, strength: 0.72, zone: trigger, castAt });
+            await route.fulfill({ status: 201, json: { id: 41, levelId: 1, fish: firstFish } });
+            await game.receipt("Cast saved.");
+        });
+    }
+}
+
+for (const paused of [false, true]) {
+    test(`wind arriving while ${paused ? "paused" : "running"} takes effect at the next attempt`, async t => {
+        const pending = Promise.withResolvers();
+        const game = await openGame(t, "?levelId=1", true, { weather: route => pending.resolve(route) });
+        const { page } = game;
+        const canvas = page.locator("#game-canvas");
+        const { send } = await interceptCasts(game);
+        await game.calibrate(400);
+        if (paused) await game.click("Pause meter");
+        await (await pending.promise).fulfill({ json: nordborgWind(0.5) });
+        await game.receipt("Nordborg · Day");
+        assert.equal(await arcColor(canvas, 0.43), "green");
+        if (paused) await game.click("Resume meter");
+        await page.clock.runFor(450);
+        // The throw still belongs to this calm attempt, even though the weather arrived before the gesture.
+        assert.equal((await game.leds()).at(-1), "LED:GREEN");
+        await page.clock.runFor(260);
+        const route = await send(72);
+        assert.equal(route.request().postDataJSON().zone, "green");
+        await route.fulfill({ status: 201, json: { id: 41, levelId: 1, fish: firstFish } });
+        await game.receipt("Cast saved.");
+        if (paused) {
+            await page.clock.runFor(6600); // Missing the bite automatically rearms the meter.
+        } else {
+            game.expectCatch(41, "caught");
+            await finishLevelFight(game, "caught", 1);
+            await game.click("Cast again");
+        }
+        await game.receipt("Meter running.");
+        assert.equal(await arcColor(canvas, 0.43), "yellow");
+    });
 }
 
 test("weather repaints a paused needle and stops with a hidden or unmounted session", async t => {
@@ -1967,6 +2062,34 @@ async function registerTestPlayer(page, credentials = { userName: "cast" + rando
     assert.equal(response.status(), 201);
     return token;
 }
+
+test("the real API saves the wind zone seen before a delayed level throw", { skip: !realDatabase }, async t => {
+    const game = await openGame(t, "?levelId=1", false, {
+        lanes: null, weather: route => route.fulfill({ json: nordborgWind(0.5) }),
+    });
+    const { page } = game;
+    await game.visible("Nordborg · Day");
+    await game.visible("Meter ready.");
+    await game.connectMeter(new Date(Date.UTC(2026, 0, 1) + 15000));
+    const canvas = page.locator("#game-canvas");
+    await game.calibrate(2840); // Near 59% on the return sweep: calm green, strong-wind yellow.
+    assert.equal(await needleBand(canvas), "yellow");
+    assert.equal((await game.leds()).at(-1), "LED:YELLOW");
+    const triggerMs = await page.evaluate(() => performance.timeOrigin + performance.now());
+    await page.clock.runFor(260);
+    assert.equal(await needleBand(canvas), "green");
+    assert.equal((await game.leds()).at(-1), "LED:GREEN");
+    const reply = page.waitForResponse(castUrl);
+    await game.feed(72);
+    await game.receipt("Cast saved.");
+    const response = await reply;
+    const sent = response.request().postDataJSON(), saved = await response.json();
+    assert.equal(response.status(), 201);
+    assert.deepEqual([sent.zone, sent.levelId, sent.strength, Date.parse(sent.castAt)], ["yellow", 1, 0.72, triggerMs]);
+    assert.deepEqual([saved.zone, saved.levelId, saved.strength, Date.parse(saved.castAt)], ["yellow", 1, 0.72, triggerMs]);
+    assert.ok(saved.id > 0);
+    t.diagnostic(`Strong wind cast ${saved.id}, level ${saved.levelId}: trigger LED:YELLOW, arrival LED:GREEN, saved ${saved.zone}.`);
+});
 
 test("the real API weather response agrees with the opened Nordborg level", { skip: !realDatabase }, async t => {
     const browser = await chromium.launch({ channel: "chrome" });

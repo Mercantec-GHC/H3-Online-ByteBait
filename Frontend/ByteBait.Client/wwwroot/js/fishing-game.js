@@ -18,6 +18,7 @@ export function createFishingGame(canvas, receiver, scene = "plain") {
     const drawBackground = scenery?.draw ?? drawWater;
     meter.initialize(canvas, scenery?.draw);
     let phase = "ready";
+    let nextGreenZoneScale = 1;
     let outcome = null;
     let attempt = null;
     let nextId = 0;
@@ -44,6 +45,7 @@ export function createFishingGame(canvas, receiver, scene = "plain") {
         attempt?.run.dispose();
         attempt = null;
         canvas.setAttribute("aria-label", "Casting meter");
+        meter.setGreenZoneScale(canvas, nextGreenZoneScale);
         meter.restart(canvas);
         report("running", result);
     }
@@ -69,9 +71,12 @@ export function createFishingGame(canvas, receiver, scene = "plain") {
     }
 
     return {
-        setWeather(isDay, rain, windy, storm) {
-            if (disposed || !scenery) return;
-            scenery.setWeather(isDay, rain, windy, storm);
+        setWeather(isDay, rain, windy, storm, greenZoneScale = 1) {
+            if (disposed) return;
+            // Weather can repaint immediately. Once a sweep starts its scoring bands last until rearm.
+            nextGreenZoneScale = greenZoneScale;
+            if (phase === "ready") meter.setGreenZoneScale(canvas, greenZoneScale);
+            scenery?.setWeather(isDay, rain, windy, storm);
             redraw();
         },
         readMeterAt: targetMs => meter.readMeterAt(canvas, targetMs),

@@ -159,7 +159,19 @@ returns to the home page and loads the levels you can currently play.
 | ![Black needle in the green zone above Nordborg Sø](../docs/screenshots/nordborg-meter.png) | ![Red and white float on the lake, with both hands on the rod](../docs/screenshots/nordborg-float.png) |
 
 The black needle starts at rest on the left. Choose **Start meter** to sweep across the arc
-in two seconds and back in two more. Each pass through the green zone lasts 400 ms.
+in two seconds and back in two more. Wind narrows the green zone symmetrically on a level.
+
+| Lane weather factor (`effects.greenZoneScale`) | Green starts at | Green ends at (exclusive) | Time in green per pass |
+| --- | --- | --- | --- |
+| 1 (calm) | 40% | 60% | 400 ms |
+| 0.75 (windy) | 42.5% | 57.5% | 300 ms |
+| 0.5 (strong wind) | 45% | 55% | 200 ms |
+
+The ready meter uses the latest observation, including **Last known weather**. Practice,
+unavailable weather and a missing or unknown factor use the calm width. Once the meter
+starts, its bands stay fixed for that attempt. A later observation takes effect when the
+next attempt starts, either automatically or after **Cast again**.
+
 **Pause meter** freezes the needle. **Resume meter** continues in the same direction.
 The meter waits for manual start even with reduced motion enabled. Switching tabs freezes
 a running needle until the game is visible again. Returning to the game after leaving the
@@ -174,16 +186,16 @@ between visible animation-frame timestamps to move and draw the needle. Removing
 cancels its frame and releases its listener and observer.
 
 The 320 × 180 drawing buffer scales with the page. The arc is centered at (160, 138),
-with a radius of 96 pixels and a 16-pixel stroke. Reading from left to right, the five equal
-segments are red, yellow, green, yellow and red. The same zone boundaries drive the painting
-and `getZone(position)`, which takes a number from 0 to 1 and returns the lowercase zone name.
-At a boundary the zone on the right applies, so 0.4 is green, 0.6 is yellow and 1 is red.
+with a radius of 96 pixels and a 16-pixel stroke. The red bands occupy the outer 20% on each
+side. Yellow fills the space between red and green. At a boundary the color on the right
+applies in either direction. The same bands determine each frame’s painted arc, LED color
+and recorded zone.
 
 ### Reading the needle history
 
 `readMeterAt(canvas, targetMs)` returns `{ position, zone, frameTimestampMs }` for the last
 frame drawn at or before `targetMs`. Both timestamps are milliseconds on the page's
-`performance.now()` clock. Each frame is recorded immediately after its needle is drawn.
+`performance.now()` clock. Each frame records its zone immediately after its needle is drawn.
 For example, if a green frame is drawn at 1180 ms and a yellow frame at 1220 ms, a lookup
 for 1210 ms returns green with `frameTimestampMs` equal to 1180.
 
@@ -601,6 +613,10 @@ thumbnails to the game scenes and check the counts after a target change and rel
 They also cover locked links, retry, sign-in, sign-out and late responses during navigation.
 Controlled weather responses cover day, night, an older observation and an outage.
 The tests keep the meter running through a weather retry and switch spots during a pending lookup.
+At each wind factor, Chrome samples the painted arc and checks the simulated LED color at
+the trigger. It delivers the throw 260 ms later, after the needle crosses a green boundary,
+and compares the posted zone and timestamp with the trigger. A late observation is also
+tested while running and paused, through automatic restart and **Cast again**.
 One cast test follows the visible links from home to Ringkøbing Havn, through both
 nibbles, the bite and **Cast again**, then back home to Gudenåen. It checks that the
 new USB session starts at zero throws and that each throw posts its own level ID once.
@@ -645,6 +661,8 @@ Chrome opens the API-hosted game at `https://localhost:7172`
 `/api/account/register`. Registration signs the player in using the same cookie jar as
 the game. The Nordborg weather test compares the displayed day or night with the
 response received by Chrome and checks that the meter stays ready if the API returns 503.
+A separate level-one cast uses controlled strong wind and a simulated USB throw. Chrome
+checks that the real API saves the yellow trigger zone after the needle has reached green.
 Chrome checks anonymous and stale-token rejections, one POST per scored
 throw, and the cast ID and fish that reach Blazor after a real 201. The tests print
 the cast IDs for comparison with PostgreSQL. The catch tests play a win and a loss

@@ -2,13 +2,19 @@
  * Owns the casting meter's canvas and animation clock. Blazor issues control
  * commands; each canvas records its drawn positions and reports the live zone to USB.
  */
-const zones = [
-    { start: 0, name: "red" },
-    { start: 0.2, name: "yellow" },
-    { start: 0.4, name: "green" },
-    { start: 0.6, name: "yellow" },
-    { start: 0.8, name: "red" },
-];
+// The server supplies the scale. A missing or unsupported factor uses the calm layout.
+function castingZones(scale) {
+    const halfWidthPercent = scale === 0.75 || scale === 0.5 ? 10 * scale : 10;
+    return [
+        { start: 0, name: "red" },
+        { start: 0.2, name: "yellow" },
+        { start: (50 - halfWidthPercent) / 100, name: "green" },
+        { start: (50 + halfWidthPercent) / 100, name: "yellow" },
+        { start: 0.8, name: "red" },
+    ];
+}
+
+const calmZones = castingZones(1);
 
 const colors = { red: "#ed625d", yellow: "#f1c553", green: "#60bd82" };
 const centerX = 160;
@@ -25,7 +31,7 @@ function angleAt(position) {
 }
 
 /** Returns the zone starting at or before the position, including both meter endpoints. */
-export function getZone(position) {
+export function getZone(position, zones = calmZones) {
     if (!Number.isFinite(position) || position < 0 || position > 1) {
         throw new RangeError("The meter position must be a number between 0 and 1.");
     }
@@ -56,7 +62,7 @@ export function readMeterAt(canvas, targetMs) {
 
     trimHistory(meter.history, nowMs);
     const frame = meter.history.findLast(entry => entry.frameTimestampMs <= targetMs);
-    return frame ? { ...frame, zone: getZone(frame.position) } : null;
+    return frame ? { ...frame } : null;
 }
 
 /** Immediately sends the live zone (or "off"), then reports changes until unsubscribed. */
@@ -72,7 +78,7 @@ export function subscribeZone(canvas, listener) {
 }
 
 /** Restores the backdrop, then draws the five zones and the needle at the normalized position. */
-export function drawTimingMeter(canvas, position = 0, backdrop = null) {
+export function drawTimingMeter(canvas, position = 0, backdrop = null, zones = calmZones) {
     const context = canvas.getContext("2d");
     if (!context) {
         throw new Error("Unable to create the casting meter's drawing context.");
@@ -120,7 +126,7 @@ export function initialize(canvas, backdrop = null) {
 
     drawTimingMeter(canvas, 0, backdrop);
     const history = [];
-    const meter = { setRunning, restart, redraw, dispose, history, zone: "off", listeners: new Set() };
+    const meter = { setRunning, restart, redraw, dispose, history, zones: calmZones, zone: "off", listeners: new Set() };
     let running = false;
     let elapsedMs = 0;
     let position = 0;
@@ -137,7 +143,16 @@ export function initialize(canvas, backdrop = null) {
     }
 
     function redraw() {
-        drawTimingMeter(canvas, position, backdrop);
+        drawTimingMeter(canvas, position, backdrop, meter.zones);
+    }
+
+    function recordFrame() {
+        // Timestamp the completed draw. The same zone goes to the rod now and to a delayed throw later.
+        const frameTimestampMs = performance.now();
+        const zone = getZone(position, meter.zones);
+        history.push({ position, zone, frameTimestampMs });
+        trimHistory(history, frameTimestampMs);
+        reportZone(zone);
     }
 
     function scheduleFrame() {
@@ -157,14 +172,10 @@ export function initialize(canvas, backdrop = null) {
             if (previousTimestamp !== null) elapsedMs += timestamp - previousTimestamp;
             previousTimestamp = timestamp;
             // Reflect the phase on the return sweep, including overshoot on a late frame.
-            const phase = (elapsedMs % (2 * sweepMs)) / sweepMs;
-            position = Math.min(phase, 2 - phase);
+            const cycleMs = elapsedMs % (2 * sweepMs);
+            position = Math.min(cycleMs, 2 * sweepMs - cycleMs) / sweepMs;
             redraw();
-            // The animation timestamp can precede the draw when a frame is delayed.
-            const frameTimestampMs = performance.now();
-            history.push({ position, frameTimestampMs });
-            trimHistory(history, frameTimestampMs);
-            reportZone(getZone(position));
+            recordFrame();
             scheduleFrame();
         });
         frameId = requestedId;
@@ -191,10 +202,7 @@ export function initialize(canvas, backdrop = null) {
         syncClock();
         position = 0;
         redraw();
-        if (!document.hidden) {
-            history.push({ position: 0, frameTimestampMs: performance.now() });
-            reportZone("red");
-        }
+        if (!document.hidden) recordFrame();
     }
 
     // Blazor may remove the canvas before its asynchronous disposal runs.
@@ -232,6 +240,12 @@ export function stop(canvas) {
 /** Start a new sweep and history at the red endpoint after a cast. */
 export function restart(canvas) {
     meters.get(canvas)?.restart();
+}
+
+/** Select this canvas's bands before its first draw with weather or the next attempt's restart. */
+export function setGreenZoneScale(canvas, scale) {
+    const meter = meters.get(canvas);
+    if (meter) meter.zones = castingZones(scale);
 }
 
 // Repaint a changed scene at the last displayed position, without scoring another meter frame.

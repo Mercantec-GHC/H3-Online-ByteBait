@@ -288,6 +288,51 @@ function assertNeedleAt(canvas, position) {
     }
 }
 
+// Hit the exact boundary in milliseconds going both ways, including the first frame after crossing it.
+for (const [scale, greenStartMs, greenEndMs] of [[1, 800, 1200], [0.75, 850, 1150], [0.5, 900, 1100]]) {
+    test(`wind scale ${scale} draws, reports and remembers both green boundaries on both sweeps`, t => {
+        const browser = createBrowser(t);
+        const { canvas } = browser;
+        meter.initialize(canvas);
+        meter.setGreenZoneScale(canvas, scale);
+        let live;
+        meter.subscribeZone(canvas, zone => { live = zone; });
+        meter.start(canvas);
+        browser.runFrame(0);
+        for (const returning of [false, true]) {
+            const boundaries = returning ? [greenEndMs, greenStartMs] : [greenStartMs, greenEndMs];
+            for (const boundary of boundaries) {
+                for (const offset of [-1, 0, 1]) {
+                    const time = (returning ? 4000 - boundary : boundary) + offset;
+                    const positionMs = returning ? 4000 - time : time;
+                    const expected = positionMs >= greenStartMs && positionMs < greenEndMs ? "green" : "yellow";
+                    browser.runFrame(time);
+                    assertNeedleAt(canvas, positionMs / 2000);
+                    const greenArc = canvas.context.strokes.at(-4);
+                    assert.equal(greenArc.color, "#60bd82");
+                    assert.deepEqual(greenArc.path[0].slice(3), [greenStartMs, greenEndMs].map(ms => Math.PI * (1 + ms / 2000)));
+                    assert.equal(live, expected);
+                    assert.equal(meter.readMeterAt(canvas, time).zone, expected);
+                }
+            }
+        }
+    });
+}
+
+test("unknown and missing wind factors use calm bands independently of another meter", t => {
+    const browser = createBrowser(t);
+    const canvases = [browser.canvas, browser.createCanvas(), browser.createCanvas()];
+    const factors = [0.5, 0.9, undefined];
+    for (const [i, canvas] of canvases.entries()) {
+        const game = createFishingGame(canvas, { async invokeMethodAsync() {} });
+        game.setWeather(true, false, true, false, factors[i]);
+        game.start();
+    }
+    browser.runFrame(0);
+    browser.runFrame(860);
+    assert.deepEqual(canvases.map(canvas => meter.readMeterAt(canvas, 860).zone), ["yellow", "green", "green"]);
+});
+
 /** Exercise the same byte stream, active canvas and meter module that are wired together on /game. */
 async function startUsbMeter(t, onWrite, onGameState = () => {}) {
     const browser = createBrowser(t);

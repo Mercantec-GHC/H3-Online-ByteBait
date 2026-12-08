@@ -143,11 +143,11 @@
         try
         {
             await game.InvokeVoidAsync("setWeather", reading?.IsDay ?? true, reading?.Effects.Rain ?? false,
-                reading?.Effects.Windy ?? false, reading?.Effects.Storm ?? false);
+                reading?.Effects.Windy ?? false, reading?.Effects.Storm ?? false, reading?.Effects.GreenZoneScale ?? 1);
         }
         catch (JSException exception)
         {
-            if (!disposed) Logger.LogWarning(exception, "Unable to update the weather artwork.");
+            if (!disposed) Logger.LogWarning(exception, "Unable to apply the lane weather to the game.");
         }
     }
 

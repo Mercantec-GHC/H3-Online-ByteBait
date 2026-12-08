@@ -49,6 +49,7 @@ public sealed class LaneWeather
 
 public sealed class SceneWeatherEffects
 {
+    public double? GreenZoneScale { get; init; }
     public required bool Rain { get; init; }
     public required bool Windy { get; init; }
     public required bool Storm { get; init; }
