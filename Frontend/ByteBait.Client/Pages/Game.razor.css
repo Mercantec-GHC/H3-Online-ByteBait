@@ -29,16 +29,16 @@
     letter-spacing: 0.06em;
 }
 
-.game-header a {
+.game-content ::deep a {
     color: #8ec99b;
     text-underline-offset: 0.25em;
 }
 
-.game-header a:hover {
+.game-content ::deep a:hover {
     color: #f3edd0;
 }
 
-.game-header a:focus-visible,
+.game-content ::deep a:focus-visible,
 .game-content ::deep .meter-controls button:focus-visible {
     outline: 3px solid #f3edd0;
     outline-offset: 4px;

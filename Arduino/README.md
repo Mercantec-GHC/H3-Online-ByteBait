@@ -50,9 +50,9 @@ Round ended. Reset to repeat.
 
 Brug spillets `bytebait.ino` med bevægelsesgenkendelsen fra [PR #110](https://github.com/Mercantec-GHC/H3-Online-ByteBait/pull/110) og `WIFI_THROW_PROBE=0`. Åbn Serial Monitor ved 115200 baud, lav et kast, hold stangen i ro et øjeblik, og giv derefter et kort ryk opad. Se efter `THROW:<styrke>` efterfulgt af `HOOK`. Luk Serial Monitor, så Chrome kan åbne samme port med **Connect USB**. [Afprøv nap og bid på spilsiden](../Frontend/README.md#hooking-a-fish-on-game)
 
-## Sidetræk i kampen på niveau 1
+## Sidetræk i kampen
 
-Ved **Pull right** fører spilleren hele Oplà’en mod højre. Ved **Pull left** spejles bevægelsen. Ét korrekt træk under svømning sænker afstanden med 10. Slutter svømningen uden et korrekt træk, trækker fisken sig 10 × `fightStrength` længere væk. På niveau 1 starter afstanden på 50. [Spil niveau 1 lokalt](https://localhost:7172/game?levelId=1)
+På alle åbne niveauer starter afstanden på 50, når fisken er kroget. Ved **Pull right** fører spilleren hele Oplà’en mod højre. Ved **Pull left** spejles bevægelsen. Ét korrekt træk under svømning sænker afstanden med 10. Slutter svømningen uden et korrekt træk, trækker fisken sig 10 × `fightStrength` længere væk. [Spil Nordborg niveau 1 lokalt](https://localhost:7172/game?levelId=1)
 
 Med en indlæst spillerprofil sammenligner firmwaren bevægelsen med spillerens egne kalibrerede træk. Uden profil korrigerer `motion.cpp` for stangens hældning og bruger den første bekræftede sideretning, så opbremsningen for enden af bevægelsen ikke tæller som et nyt træk. Ved standardfølsomhed kan 0,22 g sidelæns i mindst 40 ms eller en spids på 0,7 g bekræfte retningen.
 

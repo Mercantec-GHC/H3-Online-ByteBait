@@ -71,18 +71,16 @@
     {
         <p>@(catchSave is null ? "Saving catch result…" : "Catch result saved.")</p>
     }
-    @if (progress is not null)
-    {
-        <p>Level progress: @progress.CaughtFish / @progress.RequiredFish</p>
-    }
 </div>
 @if (game is not null)
 {
-    <UsbController GameController="game" LevelId="LevelId" />
+    <UsbController GameController="game" LevelId="LevelId" LevelLocked="LevelLocked" />
 }
 
 @code {
     [Parameter] public int? LevelId { get; set; }
+    [Parameter] public EventCallback LevelLocked { get; set; }
+    [Parameter] public EventCallback<(CatchProgress Progress, bool Won)> CatchConfirmed { get; set; }
     [Parameter, EditorRequired] public string Scene { get; set; } = null!;
     private HookedCast? hookedCast;
     private ElementReference gameCanvas;
@@ -97,7 +95,6 @@
     private string? lastPull;
     private int? lastSubmittedCastId;
     private CatchSaveResult? catchSave;
-    private CatchProgress? progress;
     private bool disposed;
 
     private bool ShowingSubmittedFight => phase == "finished" && hookedCast is not null && hookedCast.CastId == lastSubmittedCastId;
@@ -157,11 +154,14 @@
     public void OnGameState(string nextPhase, string? result, HookedCast? cast, double? fightDistance, string? instruction, string? pull)
     {
         if (disposed) return;
-        // Claim only the fish that was fighting on this page before processing the terminal callback.
-        if (nextPhase == "finished" && phase == "fighting" && result is "caught" or "lost"
-            && LevelId == 1 && cast is { LevelId: 1, CastId: > 0 } && hookedCast?.CastId == cast.CastId
-            && lastSubmittedCastId != cast.CastId)
+        if (nextPhase == "finished")
         {
+            // A stale or duplicate finish must neither replace the active fight nor submit another result.
+            if (phase != "fighting" || result is not ("caught" or "lost")
+                || cast is not { CastId: > 0, LevelId: > 0 } || cast.LevelId != LevelId
+                || hookedCast?.CastId != cast.CastId || hookedCast.LevelId != cast.LevelId
+                || lastSubmittedCastId == cast.CastId) return;
+
             lastSubmittedCastId = cast.CastId;
             catchSave = null;
             _ = SaveCatchAsync(new SaveCatchRequest(cast.CastId, result), cast.LevelId);
@@ -181,8 +181,9 @@
         var result = await Catches.SaveAsync(request, levelId);
         if (disposed) return;
         // Progress belongs to the level. Only the latest finished fight owns its save message.
-        if (result.Progress is { } confirmed) progress = confirmed;
         if (lastSubmittedCastId == request.CastId) catchSave = result;
+        if (result.Progress is { } confirmed) await CatchConfirmed.InvokeAsync((confirmed, request.Result == "caught"));
+        if (disposed) return;
         StateHasChanged();
     }
 

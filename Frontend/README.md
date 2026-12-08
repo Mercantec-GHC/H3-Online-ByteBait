@@ -36,20 +36,28 @@ standalone client with controlled account, lane and cast responses. See the
 ## Choosing a fishing spot
 
 After sign-in, the home page reads `GET /api/lanes` and shows one card per spot.
-New players can open Nordborg Sø and see the other three marked **Locked**. Click
-an available card or press Tab and Enter. **Play level 2**, for example, opens the
-first unfinished, unlocked level using its ID from the server. **Replay level 1**
-opens the first unlocked level of a completed spot. An open spot with no playable
-level shows **Unavailable**. The game checks access again when the level opens.
+Each card lists both levels and shows your saved catches and the target for each.
+New players can choose **Nordborg Sø → Play level 1**. The other seven levels show
+**Locked**. Once you finish the first level, the same card offers **Replay level 1**
+and **Play level 2**. Click the level you want or use Tab and Enter. Each link opens
+the level ID supplied by the server, and the game checks access again on entry.
+A spot with no levels shows **Unavailable**.
+
+On the game page, the spot name, level number and **Level progress** show where
+you are and how many fish you have caught towards the target. When a saved catch
+completes a level, the game checks the latest fishing spots and names the next
+level if it has opened. Choose **Continue to hub**, then **Back to the start page**
+and select the new level on its card. When all eight levels are complete, the
+last catch at Vejle also offers **Choose a fishing spot** for a replay.
 
 After a hook or fight, **Cast again** starts the meter on the same level. To change
 spots, choose **Back to home** next to **Casting meter**. The cards reload your
-current progress. Pick an unlocked card, then start the meter and choose **Connect USB**
+current progress. Pick an unlocked level, then start the meter and choose **Connect USB**
 again on the new game page. If the lane lookup fails, choose
 **Try again**. If the login expires, sign in again to see the account’s spots.
-The [lane API contract](../docs/api-contract.md) describes the unlock and completion fields.
+The [lane API contract](../docs/api-contract.md#baner-og-niveauer-s32--backend-lavet) describes the unlock and completion fields.
 
-![A new player's fishing spots with Nordborg Sø available and the other three locked](../docs/screenshots/fishing-spots.png)
+![Nordborg Sø offers Replay level 1 at 5/5 fish and Play level 2 at 2/5. Both levels at each of the other three spots are locked.](../docs/screenshots/fishing-spots.png)
 
 ## Accounts
 
@@ -132,6 +140,9 @@ While the lookup is pending, the page shows **Loading level…**. A locked lane 
 **This level is locked.** An unknown ID shows **Level not found.** Both provide **Back to home**.
 If the lookup fails, choose **Try again**. An expired login returns you to the same level link
 after sign-in. The meter and **Connect USB** become available when the open level is ready.
+If the server locks this level after entry, the next cast receives a `409` titled
+`Level is locked`. The game closes the meter and USB session. **Choose a fishing spot**
+returns to the home page and loads the levels you can currently play.
 
 | Before the cast | Waiting for a bite |
 | --- | --- |
@@ -200,7 +211,7 @@ the first latency reply. Timing compensation applies only to scored throws.
 | `HOLD:1` / `HOLD:0` | `type: "hold"` with `holding: true` or `false` |
 | `YANK` | `type: "yank"` |
 
-A level-one cast remembers its latest hold while saving and waiting for a bite. A
+A level cast remembers its latest hold while saving and waiting for a bite. A
 side pull or yank can change distance only after that cast has hooked its fish.
 
 ### USB latency
@@ -290,7 +301,7 @@ times on the visible fishing clock. Each new phase starts at its listed time.
 | 2,300 ms | Resting on the surface | Keep waiting |
 | 3,200 ms | Second nibble | Fish scared away |
 | 4,000 ms | Resting on the surface | Keep waiting |
-| 4,900 ms | Underwater, two rings visible | Start the fight on level 1; otherwise show **Fish hooked** |
+| 4,900 ms | Underwater, two rings visible | Start the fight on the selected level. In Practice, show **Fish hooked**. |
 | 6,400 ms | Bite ends | Fish escaped if still unresolved |
 
 Open `/game` for **Practice mode**. It omits `levelId` from the POST and allows the full
@@ -303,7 +314,7 @@ For a level cast the client checks the 201 body for the requested level, a posit
 `id` and the server's `fish`. A hook during the bite passes `{ castId, levelId, fish, fightStrength }`
 to `FishingSession.OnGameState`. The client reads `gear.fightStrength` from that cast.
 The server has already combined weather and line strength. Older receipts with missing or
-null `gear` use a neutral factor of 1.0. On level 1, distance updates and the local outcome refer
+null `gear` use a neutral factor of 1.0. Distance updates and the local outcome refer
 to that same cast. The fish carries `speciesId`, `name`, `rarity`,
 `weightKg` and `lengthCm`. Its details stay hidden for the fight. With a missing fish,
 a mismatched level, an unreadable receipt or gear without a finite positive strength, the page shows **Cast saved, but no fish
@@ -314,8 +325,8 @@ The server uses the cast's depth when selecting a species and falls back to the 
 other species if necessary. A lane with no species returns a null fish.
 
 After either loss the meter starts from red with an empty previous-cast history. The
-result stays visible until the next scored cast. After a successful hook, practice and
-levels other than 1 show **Fish hooked** until **Cast again**. The LEDs stay off throughout
+result stays visible until the next scored cast. In Practice, a successful hook shows
+**Fish hooked** until **Cast again**. The LEDs stay off throughout
 saving, nibbles and the bite.
 
 Switching tabs pauses the float. On return, the remaining cadence must fit within the
@@ -324,10 +335,11 @@ throw. Otherwise the game shows **Controller motion window expired. Cast again.*
 and restarts the meter. If the port disconnects or its 15-second heartbeat expires,
 the game discards the active cast. Choose **Connect USB** to reconnect.
 
-### Fighting a fish on level 1
+### Fighting a fish
 
-On `/game?levelId=1`, a successful hook shows **Fight in progress.** and **Distance: 50**
-beside Nordborg Sø. The fish starts swimming left, so a right pull changes the displayed
+On any unlocked level, hooking the fish during the bite shows
+**Fight in progress.** and **Distance: 50** on the selected level's scene.
+The fish starts swimming left, so a right pull changes the displayed
 distance to 40. The meter stays stopped during the fight. While the fish swims,
 a pull against its direction reels it in by 10. A pull with the fish adds
 `10 × fightStrength` to the distance. Each fight uses the strength from its own cast receipt.
@@ -341,7 +353,7 @@ Above the canvas, the current instruction, distance and **Last pull** let the pl
 compare their movement with the rod's reading (left pull, right pull, hook or yank).
 After a result or controller timeout the last detected pull stays visible for review.
 
-| Fish movement | Signal on the lake | Instruction |
+| Fish movement | Signal on the water | Instruction |
 | --- | --- | --- |
 | Swimming left | A taut line reaches left from the rod tip | **Pull right.** |
 | Preparing to turn right | The line shifts right towards two small crests | **Get ready to pull left.** |
@@ -360,18 +372,21 @@ yank window. The first yank in that window reels the fish in by 10, even if the 
 and yank arrive in the same USB read. Missing either deadline lets the fish gain the same
 distance as a wrong pull. `fight-run.js` feeds frames and gestures to `fight-attempt.js`
 using visible milliseconds since the hook. At 0 the page shows
-**Fish caught**, and at 100 it shows **Fish lost**. Choose **Cast again** immediately
-to restart the meter while the result is being saved. Switching tabs pauses fight
+**Fish caught**, and at 100 it shows **Fish lost**. Choose **Cast again** to restart
+the meter on the same level. Switching tabs pauses fight
 time within the rod's original 60-second window. If that window closes before the fight
-is decided, the rod sends no more gestures, so the fish is lost: the page shows **Fish lost**,
-saves the loss and the rod plays its loss sound.
+is decided, the page shows **Fish lost** and the rod plays its loss sound.
 
-`FishingSession` submits each finished level-one fight once. `CatchClient` saves
-completed fights in play order. It fetches a fresh antiforgery token and posts
-only `castId` and `result` to `/api/catches` using the signed-in player's cookie.
+`FishingSession` submits each finished fight once on any unlocked level. It checks
+that the cast ID matches the active fight and that the cast belongs to the level
+being played. `CatchClient` saves completed fights in play order. It fetches a fresh
+antiforgery token and posts only `castId` and `result` to `/api/catches` using
+the signed-in player's cookie.
 A matching `201 Created` displays the server's **Level progress** (caught fish /
 required fish). A win counts once and a loss keeps the same count. The last confirmed
-count stays visible during the next cast on that level. Leaving the level clears its display.
+count stays visible during the next cast on that level. Entering another level loads its own count.
+While the game checks which level opened, **Cast again** remains available. If this
+check fails, the confirmed count stays visible. **Try again** repeats the lane lookup only.
 Practice, missed bites and fights interrupted before a result send no catch request.
 
 After a fight, **Fish caught** or **Fish lost** shows the local outcome. A conflict
@@ -430,6 +445,12 @@ server receipts for a win and a loss.
    on a win and the buzzer on a loss. For each, record the cast ID and verify that
    `POST /api/catches` returns `201` and **Catch result saved.** appears. Only the win
    should increase level progress.
+
+### Physical level unlock check
+
+In the local USB playtest for #31, Andreas used a physical Oplà to land the fifth
+fish on Nordborg Sø level 2. The picker showed 5/5 and offered **Play level 1**
+on Gudenåen. Opening it showed the river scene and **Level progress: 0 / 7**.
 
 ## Build and test
 
@@ -497,7 +518,7 @@ The [issue #7 frontend README](https://github.com/Mercantec-GHC/H3-Online-ByteBa
    firmware, pull during a dip, during the rings, and let one bite pass in separate casts.
    For the level check, use `/game?levelId=<id>` on the API host with fish available on that
    level's lane. Check the three outcomes above and look for red when the next sweep begins.
-8. For physical fight feedback, use level 1. During a flee, hold the rod still until
+8. For physical fight feedback, choose an unlocked level. During a flee, hold the rod still until
    **Yank now!** and blue appear, then yank. Land the fish and check that all five LEDs
    stay green until **Cast again** restarts the meter on red. Lose a second fight and
    listen for one loss sound with the LEDs off.
@@ -565,8 +586,9 @@ node --test Frontend/ByteBait.Client.Tests/browser/fishing-spots.test.cjs
 ```
 
 The home page tests use controlled progress for a new and an experienced player.
-They open the cards with a mouse and keyboard, compare the thumbnails to the game
-scenes and cover retry, sign-in, sign-out and late responses during navigation.
+They open both levels on all four cards with a mouse and keyboard, compare the
+thumbnails to the game scenes and check the counts after a target change and reload.
+They also cover locked links, retry, sign-in, sign-out and late responses during navigation.
 One cast test follows the visible links from home to Ringkøbing Havn, through both
 nibbles, the bite and **Cast again**, then back home to Gudenåen. It checks that the
 new USB session starts at zero throws and that each throw posts its own level ID once.
@@ -580,11 +602,12 @@ During a cast the tests also read the float, rings and scenery from the canvas, 
 while the HTTP response is pending and when the meter returns after a loss or **Cast again**.
 Cast tests drive the real game with simulated serial messages and controlled HTTP
 responses. Four consecutive level-one casts cover a scared fish, a missed bite,
-a landed fish and a fight lost on timeout. The tests verify the order of hook and
+a landed fish and a fish lost after a missed hold. The tests verify the order of hook and
 tilt in one USB read, hold carried from before the bite, local outcomes and cast
-identities. Two casts in one USB session check that the same left pull shows 62 for the
-first fish and 58 for the next. A separate case checks a fractional distance of 62.5.
-Practice and level 2 still finish at **Fish hooked**. A separate test splits a `HOOK` line
+identities. On Nordborg's first level and Gudenåen's second, two casts in one USB session
+check that the same left pull shows 62 for the first fish and 58 for the next. A separate
+case checks a fractional distance of 62.5. Practice finishes at **Fish hooked**.
+Both levels of each spot start a fight after a successful hook. A separate test splits a `HOOK` line
 across a simulated unplug during the bite and a manual reconnection. The suite also
 covers stalled writes, tab switches, timeouts and late receipts across navigation.
 The level-one tests unplug during a hold and after a fight, switch levels during
@@ -596,22 +619,43 @@ The fight feedback tests inspect every LED and buzzer line. They stall the USB w
 through a win or loss and an immediate recast, then disconnect and reconnect with a
 result still waiting in a separate run.
 To run the real API cases, point the API at a dedicated local PostgreSQL test database
-with the current migrations and seed data. Start its HTTPS profile and set
-`BYTEBAIT_TEST_CAST_DATABASE=1` and `BYTEBAIT_TEST_LEVEL_ID=1` in the test process.
-Run the browser suite above. It opens the API-hosted game at `https://localhost:7172`
+with the current migrations and seed data. Start its HTTPS profile, then run these
+commands in a separate PowerShell window from the repository root.
+
+```powershell
+$env:BYTEBAIT_TEST_CAST_DATABASE = '1'
+$env:BYTEBAIT_TEST_LEVEL_ID = '1'
+node --test --test-name-pattern "the API rejects|real API|real level endpoint" Frontend/ByteBait.Client.Tests/browser/cast-saving.test.cjs
+```
+
+Chrome opens the API-hosted game at `https://localhost:7172`
 (override the port with `BYTEBAIT_TEST_PORT`). The tests create temporary players via
 `/api/account/register`. Registration signs the player in using the same cookie jar as
 the game. Chrome checks anonymous and stale-token rejections, one POST per scored
 throw, and the cast ID and fish that reach Blazor after a real 201. The tests print
-the cast IDs for comparison with PostgreSQL. The catch test plays a win and a loss
-on level 1 with the same new player. Five right pulls land the first fish. For the loss,
+the cast IDs for comparison with PostgreSQL. The catch tests play a win and a loss
+on each Nordborg level with a fresh player for each test. The level-two test first
+earns the required catches on level one through the API, then selects **Play level 2**
+from the home page. Five right pulls land the first fish. For the loss,
 the test reads `gear.fightStrength` from the second cast and sends enough left pulls
 to reach 100. At strength 0.8 the sixth pull reaches 98 and the seventh loses the fish.
-The test logs each cast's strength, pull count and catch ID. It checks an initial server
-count of zero, both HTTP 201 receipts and a displayed count of one after each fight.
-USB input is simulated.
-In `psql`, set `won_cast_id` and `lost_cast_id` to the two printed IDs with `\set`,
-then check for one result per cast, the same player and level 1 on both rows. Compare
+Each test logs the cast ID, strength, pull count and catch ID. It checks an initial
+server count of zero, both HTTP 201 receipts and a displayed count of one after each
+fight. After a reload, the level-two test also checks the home card and the real lane
+response for both Nordborg levels. USB input is simulated.
+A separate test takes one player through all eight levels. At each level it prepares
+all but the last catch through the real API, then lands the final fish in the game
+with simulated USB. Chrome compares the catch receipt and the updated level list
+with the on-screen count. The player follows **Continue to hub** and the spot picker
+to each new level. After the final Vejle catch, all eight levels offer replay.
+The test reloads the picker and signs out and back in after Nordborg and after Vejle.
+A second player in a separate session still has zero catches and only Nordborg level 1 open.
+To repeat just this run with the real API settings above, use
+`node --test --test-name-pattern "the real API saves all eight" Frontend/ByteBait.Client.Tests/browser/cast-saving.test.cjs`.
+The output includes the two player IDs and the cast, catch, level and counts for each decisive fight.
+
+For a win-and-loss test, set `won_cast_id` and `lost_cast_id` in `psql` to its two printed cast IDs with `\set`,
+then check for one result per cast and the expected player and level on both rows. Compare
 the catch IDs and results with the two receipts.
 
 ```sql
@@ -623,8 +667,10 @@ WHERE c.id IN (:won_cast_id, :lost_cast_id)
 ORDER BY c.id;
 ```
 
-The mocked fight tests delay a save through the next fight, return a receipt for
-the wrong cast, and deliver a late reply after leaving the level. They also expire
+The mocked fight tests save a win and a loss on Gudenåen with server level ID 42.
+They repeat a finish, send a finish for another cast or level, delay a save through
+the next fight and deliver a late reply after leaving the level. A receipt for
+another cast, result or level must preserve the last confirmed count. The tests also expire
 the login during a catch, return a conflict, and let the deadline expire before
 and after the POST. They check the messages, confirmed count and number of catch
 requests through recasting and signing back in.

@@ -49,6 +49,7 @@
 
 @code {
     [Parameter] public int? LevelId { get; set; }
+    [Parameter] public EventCallback LevelLocked { get; set; }
     [Parameter, EditorRequired] public IJSObjectReference GameController { get; set; } = default!;
 
     // The meter has already assessed the zone at this throw's estimated UTC trigger time.
@@ -225,6 +226,7 @@
         const string noFish = "Cast saved, but no fish is available for this cast.";
         const string unconfirmed = "Cast save could not be confirmed.";
         bool startFloat = false;
+        bool levelLocked = false;
         HookedCast? cast = null;
         string message;
         try
@@ -251,6 +253,11 @@
                 startFloat = request.LevelId is null || cast is not null;
                 if (!startFloat) message = noFish;
             }
+            else if (response?.StatusCode == HttpStatusCode.Conflict && request.LevelId.HasValue)
+            {
+                var error = await ApiError.FromAsync(response, timeout.Token);
+                levelLocked = error.Title == "Level is locked";
+            }
         }
         catch (JsonException)
         {
@@ -269,11 +276,20 @@
         {
             message = unconfirmed;
         }
+        catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException or IOException)
+        {
+            message = unconfirmed;
+        }
 
         if (!IsCurrentThrow(source)) return;
         // The serial reader may have already closed this attempt while .NET awaited the response.
         if (!await GameController.InvokeAsync<bool>("finishSave", source.AttemptId, startFloat, cast)) return;
         if (!IsCurrentThrow(source)) return;
+        if (levelLocked)
+        {
+            await LevelLocked.InvokeAsync();
+            return;
+        }
         saveMessage = message;
         StateHasChanged();
     }

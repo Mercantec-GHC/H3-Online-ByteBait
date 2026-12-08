@@ -7,7 +7,7 @@ using System.Text.Json.Serialization;
 namespace ByteBait.Client.Casts;
 
 internal sealed record SaveCatchRequest(int CastId, string Result);
-internal sealed record CatchProgress(int LevelId, int LaneId, int LaneNumber, int LevelNumber,
+public sealed record CatchProgress(int LevelId, int LaneId, int LaneNumber, int LevelNumber,
     int RequiredFish, [property: JsonRequired] int CaughtFish, [property: JsonRequired] bool Completed);
 // Only a matching receipt supplies progress. A POST may have committed before its deadline expired.
 internal readonly record struct CatchSaveResult(CatchProgress? Progress, bool TimedOutAfterPost = false);

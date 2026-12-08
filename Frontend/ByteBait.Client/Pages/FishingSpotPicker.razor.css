@@ -1,4 +1,4 @@
-/* Keep the thumbnail and its action together as one keyboard target, even on a narrow screen. */
+/* Each fishing spot groups its scene with the player's individual level choices. */
 .spot-picker {
     margin-block-start: 1.5rem;
 }
@@ -19,71 +19,86 @@
 }
 
 .spot-card {
-    display: grid;
-    grid-template-columns: clamp(5rem, 11vw, 7rem) minmax(0, 1fr);
-    align-items: center;
-    gap: 0.85rem;
-    box-sizing: border-box;
-    height: 100%;
-    padding: 0.6rem;
+    min-width: 0;
+    padding: 0.75rem;
     border: 2px solid #526969;
     background: #13262e;
     color: #c1cdca;
-    text-decoration: none;
     box-shadow: 3px 3px 0 #050b11;
 }
 
-.spot-card canvas {
-    display: block;
-    width: 100%;
-    height: auto;
-    image-rendering: pixelated;
-}
-
-.spot-card:not([href]) canvas {
-    filter: saturate(0.65);
-}
-
-.spot-info {
-    display: grid;
-    gap: 0.2rem;
-    overflow-wrap: anywhere;
-}
-
-.spot-name {
-    font-weight: bold;
-    line-height: 1.25;
-}
-
-.spot-action {
-    font-size: 0.875rem;
-}
-
-.spot-card[href] {
+.spot-card:has(a) {
     border-color: #8ec99b;
     color: #f3edd0;
     background: #112b37;
 }
 
-.spot-card[href] .spot-action {
+.spot-heading {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+    margin-bottom: 0.55rem;
+}
+
+.spot-heading h3 {
+    margin: 0;
+    font-size: 1rem;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+
+.spot-card canvas {
+    display: block;
+    width: 6rem;
+    max-width: 36%;
+    height: auto;
+    image-rendering: pixelated;
+}
+
+.spot-card:not(:has(a)) canvas {
+    filter: saturate(0.65);
+}
+
+.spot-level {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.15rem 0.6rem;
+    border-top: 1px solid #435b60;
+    margin: 0;
+    padding: 0.4rem 0;
+    font-size: 0.875rem;
+}
+
+.spot-level:last-child {
+    padding-bottom: 0;
+}
+
+.spot-level a {
     color: #ffd23f;
+    text-underline-offset: 0.2em;
 }
 
-.spot-card[href]:hover {
-    background: #1c3c44;
+.spot-level a:hover {
+    color: #fff3bd;
 }
 
-.spot-card:focus-visible {
+.spot-level a:focus-visible {
     outline: 3px solid #ffd23f;
     outline-offset: 3px;
+}
+
+.level-progress, .level-locked {
+    color: #bdcfc9;
+}
+
+.level-locked {
+    margin-left: 0.35rem;
 }
 
 @media (max-width: 40rem) {
     .spot-grid {
         grid-template-columns: 1fr;
-    }
-
-    .spot-card {
-        grid-template-columns: 6rem minmax(0, 1fr);
     }
 }

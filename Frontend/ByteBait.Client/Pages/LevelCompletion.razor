@@ -1,0 +1,83 @@
+@* Mounted on the first confirmed win that completes this level. Only the lane lookup is retried. *@
+@implements IDisposable
+@using ByteBait.Client.Lanes
+@inject LaneClient LaneApi
+
+<div role="status">
+    <p>@message</p>
+</div>
+@if (lookupFailed)
+{
+    <div class="meter-controls">
+        <button type="button" @onclick="CheckAsync">Try again</button>
+    </div>
+}
+else if (checkedSpots)
+{
+    <div class="meter-controls">
+        <a href="/hub">Continue to hub</a>
+        @if (allCompleted)
+        {
+            <a href="/">Choose a fishing spot</a>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public int LevelId { get; set; }
+    [Parameter, EditorRequired] public HashSet<int> PreviouslyOpen { get; set; } = null!;
+    private readonly CancellationTokenSource lifetime = new();
+    private string message = "";
+    private bool checkedSpots;
+    private bool lookupFailed;
+    private bool allCompleted;
+
+    protected override Task OnInitializedAsync() => CheckAsync();
+
+    private async Task CheckAsync()
+    {
+        lookupFailed = false;
+        message = "Checking fishing spots…";
+        try
+        {
+            var lanes = await LaneApi.GetAsync(lifetime.Token);
+            if (lifetime.IsCancellationRequested) return;
+            var levels = lanes.OrderBy(lane => lane.Number).SelectMany(lane =>
+                lane.Levels.OrderBy(level => level.Number).Select(level => (lane, level))).ToList();
+            var index = levels.FindIndex(entry => entry.level.Id == LevelId);
+            if (index < 0) throw new System.Text.Json.JsonException("Completed level missing from lane list.");
+
+            var current = levels[index];
+            message = "Fishing spots updated.";
+            if (current.lane.Unlocked && current.level.Unlocked && current.level.Completed)
+            {
+                message = "Level completed.";
+                if (index + 1 < levels.Count)
+                {
+                    var next = levels[index + 1];
+                    if (next.lane.Unlocked && next.level.Unlocked && !PreviouslyOpen.Contains(next.level.Id))
+                        message = $"{next.lane.Name} · Level {next.level.Number} unlocked.";
+                }
+                else if (lanes.Count == 4 && lanes.All(lane => lane.Levels.Count == 2)
+                    && levels.All(entry => entry.level.Completed))
+                {
+                    allCompleted = true;
+                    message = "All fishing spots completed.";
+                }
+            }
+            checkedSpots = true;
+        }
+        catch (Exception ex) when (ApiError.IsConnectionError(ex))
+        {
+            if (lifetime.IsCancellationRequested) return;
+            message = "Unable to check fishing spots.";
+            lookupFailed = true;
+        }
+    }
+
+    public void Dispose()
+    {
+        lifetime.Cancel();
+        lifetime.Dispose();
+    }
+}

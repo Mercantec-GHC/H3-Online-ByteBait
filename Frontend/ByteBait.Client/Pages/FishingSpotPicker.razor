@@ -25,18 +25,30 @@
         <ul class="spot-grid" @ref="grid">
             @foreach (var lane in lanes)
             {
-                var level = lane.EntryLevel();
-                var action = level is null ? (lane.Unlocked ? "Unavailable" : "Locked")
-                    : $"{(level.Completed ? "Replay" : "Play")} level {level.Number}";
-                <li>
-                    @* Omitting href turns a locked card into a read-only placeholder outside the tab order. *@
-                    <a class="spot-card" href="@(level is null ? null : $"/game?levelId={level.Id}")">
+                <li class="spot-card">
+                    <div class="spot-heading">
                         <canvas width="320" height="180" data-scene="@lane.SceneKey" aria-hidden="true"></canvas>
-                        <span class="spot-info">
-                            <span class="spot-name">@lane.Name</span>
-                            <span class="spot-action">@action</span>
-                        </span>
-                    </a>
+                        <h3>@lane.Name</h3>
+                    </div>
+                    @if (lane.Levels.Count == 0)
+                    {
+                        <p class="spot-level">Unavailable</p>
+                    }
+                    @foreach (var level in lane.Levels.OrderBy(level => level.Number))
+                    {
+                        <div class="spot-level">
+                            @if (lane.Unlocked && level.Unlocked)
+                            {
+                                var action = $"{(level.Completed ? "Replay" : "Play")} level {level.Number}";
+                                <a href="@($"/game?levelId={level.Id}")" aria-label="@($"{lane.Name}, {action}")">@action</a>
+                            }
+                            else
+                            {
+                                <span>Level @level.Number <span class="level-locked">Locked</span></span>
+                            }
+                            <span class="level-progress">@(level.CaughtFish)/@level.RequiredFish fish caught</span>
+                        </div>
+                    }
                 </li>
             }
         </ul>
