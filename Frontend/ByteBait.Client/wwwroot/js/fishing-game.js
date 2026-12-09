@@ -147,6 +147,11 @@ export function createFishingGame(canvas, receiver, scene = "plain") {
             if (backdrop) drawNordborgScene(backdrop.getContext("2d"), weather);
             // A still meter is repainted now. The float and fight repaint the new backdrop on their next change.
             meter.setGreenZoneScale(canvas, weather.greenZoneScale, phase === "ready" || phase === "paused");
+            // After a catch, or a hook in practice, the open lake stays on screen until Cast again. Nothing else
+            // draws it, so it is shown in the new weather here.
+            if (backdrop && canvas.isConnected && (phase === "finished" || phase === "hooked")) {
+                canvas.getContext("2d").drawImage(backdrop, 0, 0);
+            }
         },
         dispose() {
             disposed = true;

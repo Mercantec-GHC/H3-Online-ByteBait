@@ -97,6 +97,9 @@ function createBrowser(t, { reducedMotion = false } = {}) {
                 fillRect(...rectangle) {
                     draws.push({ color: this.fillStyle, rectangle });
                 },
+                drawImage(image, x, y) {
+                    draws.push({ image, at: [x, y] });
+                },
             } : null;
             canvases.add(this);
         }
@@ -116,6 +119,11 @@ function createBrowser(t, { reducedMotion = false } = {}) {
     const document = {
         hidden: false,
         getElementById: (id) => id === "app" ? host : null,
+        // The Nordborg backdrop is an offscreen canvas
+        createElement(tag) {
+            assert.equal(tag, "canvas");
+            return new Canvas();
+        },
         addEventListener(type, listener) {
             assert.equal(type, "visibilitychange");
             visibilityListeners.add(listener);
@@ -382,6 +390,34 @@ test("a new throw drops red and yellow still waiting after a catch, but keeps th
     gate.resolve();
     await settleCallbacks();
     assert.deepEqual(ledLines(usb), ["LED:RED\n", "LED:OFF\n", "LED:GREEN\n", "LED:OFF\n"]);
+});
+
+test("after a catch the lake on screen changes with the weather, before Cast again", async t => {
+    const browser = createBrowser(t);
+    const usb = simulateUsb();
+    t.after(() => usb.controller.dispose());
+    const phases = [];
+    const game = createFishingGame(browser.canvas,
+        { async invokeMethodAsync(_, phase, outcome) { phases.push([phase, outcome]); } }, "nordborg");
+    game.start();
+    browser.runFrame(0);
+    usb.controller.connect(game);
+    await settleCallbacks();
+    game.finishSave(game.beginCast(0), true, { levelId: 1 });
+    await settleCallbacks();
+    browser.setTime(5000);
+    usb.feed("HOOK\n" + "TILT:R\n".repeat(5));
+    await settleCallbacks();
+    assert.deepEqual(phases.at(-1), ["finished", "caught"]);
+
+    const drawsBefore = browser.canvas.draws.length;
+    game.setWeather({ rain: true, storm: true, windy: true, greenZoneScale: 0.5 });
+    const newDraws = browser.canvas.draws.slice(drawsBefore);
+    assert.equal(newDraws.length, 1, "the lake is painted once");
+    assert.deepEqual(newDraws[0].at, [0, 0]);
+    // The backdrop it copies has just been repainted in the storm
+    const backdropColors = new Set(newDraws[0].image.draws.slice(-200).map(d => d.color));
+    assert.ok(backdropColors.size > 1);
 });
 
 test("resuming at the rod deadline ends the fight as lost once, without a second blue", t => {
